@@ -499,9 +499,20 @@ A matriz completa de RLS, por papel, tabela e operação, está em `docs/testes-
 
 Cada classe é **pulada** (não quebrada) quando falta o `.env` na raiz, quando as tabelas que ela testa ainda não foram criadas ou, nos testes de cache e de imagens, quando o Redis ou o object store não estão acessíveis.
 
-Com o PostgreSQL, o Redis e o MinIO locais, a suíte roda 106 testes sem nenhum pulado.
+Com o PostgreSQL, o Redis e o MinIO locais, a suíte roda 114 testes sem nenhum pulado: os 106 de persistência e API e os 8 de `WikiOkfTest`.
 
 > ⚠️ **Mergear o PR não aplica o DDL.** Os scripts de `src/main/sql/` precisam ser executados no SQL Editor do Supabase. Enquanto isso não acontece, os testes das tabelas correspondentes ficam pulados e o build passa verde sem ter verificado nada — confira a contagem de testes, não só o `BUILD SUCCESS`.
+
+---
+
+## 📚 Wiki do projeto (LLM Wiki)
+
+O diretório [`wiki/`](wiki/index.md) reúne os conceitos de Banco de Dados II tratados nos laboratórios: RLS e contexto de sessão, funções `SECURITY DEFINER`, JDBC e transações, ACID, bloqueio otimista, índices, pool de conexões, cache-aside, CAP e object store. Cada página aponta para o script ou a classe que aplica o conceito.
+
+* **Padrão:** LLM Wiki. O código, os scripts SQL e os relatórios de `docs/` são as fontes brutas; um LLM lê essas fontes e mantém as páginas. As regras de manutenção (ingerir, consultar e revisar) estão em [`wiki/AGENTS.md`](wiki/AGENTS.md).
+* **Formato:** OKF 0.3 (Open Knowledge Format). Cada página é Markdown com frontmatter YAML (`type`, `title`, `description`, `sources`...), com índices por pasta e um [`log.md`](wiki/log.md) datado.
+* **Comece por:** [`wiki/index.md`](wiki/index.md).
+* **Validação:** `WikiOkfTest` roda com `mvn test` e confere frontmatter, notas de rodapé, índices, log e links, inclusive os que apontam para o código. Se um script ou uma classe citada for renomeada, o teste falha.
 
 ---
 
