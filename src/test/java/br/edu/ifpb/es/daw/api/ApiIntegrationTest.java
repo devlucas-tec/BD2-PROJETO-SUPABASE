@@ -281,6 +281,11 @@ class ApiIntegrationTest {
         mvc.perform(como(post("/pedidos/" + idPedido + "/cancelar"), ana.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELADO"));
+        // #38: cancelar devolve ao estoque o que o checkout baixou, uma única vez.
+        mvc.perform(get("/produtos/" + produto)).andExpect(jsonPath("$.estoque").value(3));
+        mvc.perform(como(post("/pedidos/" + idPedido + "/cancelar"), ana.token()))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/produtos/" + produto)).andExpect(jsonPath("$.estoque").value(3));
     }
 
     @Test

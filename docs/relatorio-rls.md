@@ -1,19 +1,20 @@
 # Relatório de testes de RLS
 
-Resultado da matriz de `docs/testes-rls.sql` sobre a carga de `SeedService`: **213 de 213 casos conforme o esperado, sem vazamento entre usuários**.
+Resultado da matriz de `docs/testes-rls.sql` sobre a carga de `SeedService`: **224 de 224 casos conforme o esperado, sem vazamento entre usuários**, depois do endurecimento de pedidos da issue #38 (`17_endurecer_pedido.sql`).
+
+Os casos obrigatórios também foram repetidos **por HTTP, com JWT real de cada papel**, pela coleção `docs/postman/marketplace-bd2.postman_collection.json` (ver a seção "Testes por HTTP").
 
 ## Ambiente
 
 | Item | Valor |
 | :--- | :--- |
-| Banco | PostgreSQL 16 local, com os scripts `01` a `15` de `src/main/sql` |
+| Banco | PostgreSQL 16 local, com todos os scripts de `src/main/sql` |
 | Conexão | `app_ecommerce` (`rolbypassrls = false`, `rolsuper = false`) |
 | Dados | Carga de `MainSeed`: 1 admin, 3 clientes, 2 vendedores, 6 produtos, 3 pedidos cruzados |
 
 ### Ainda falta comprovar
 
-- **Execução no Supabase:** estes resultados vêm do PostgreSQL local. Repita o procedimento abaixo no Supabase depois de aplicar os scripts `12` a `15`.
-- **Testes por HTTP com JWT real:** o projeto não tem camada HTTP nem login desde a remoção do Spring. Aqui, a identidade é definida pelo `JwtAuthenticationFilter` e pelas variáveis de sessão do PostgreSQL. O teste com Postman ou Insomnia depende de criar essa camada.
+- **Execução no Supabase:** estes resultados vêm do PostgreSQL local. Repita o procedimento abaixo no Supabase depois de aplicar os scripts a partir do `12`, conectado como `app_ecommerce` pela porta `6543` (pooler), e registre aqui o resultado. Esse passo depende das credenciais do projeto no Supabase e precisa ser feito por quem as tem.
 
 ## Como reproduzir
 
@@ -21,7 +22,8 @@ Resultado da matriz de `docs/testes-rls.sql` sobre a carga de `SeedService`: **2
 2. Rode a carga:
 
    ```bash
-   java -cp target/crud-jpa-template-0.0.1-SNAPSHOT.jar br.edu.ifpb.es.daw.main.MainSeed
+   ./mvnw -DskipTests package
+   java -Dloader.main=br.edu.ifpb.es.daw.main.MainSeed -jar target/crud-jpa-template-0.0.1-SNAPSHOT.jar
    ```
 
 3. Conectado como `app_ecommerce`, execute a matriz. O script não altera o banco:
@@ -47,7 +49,7 @@ Cada célula mostra as linhas alcançadas por **`SELECT` / `UPDATE` / `DELETE`**
 | `carrinho` | 0/0/0 | 1/1/1 | 0/0/0 | 3/0/0 |
 | `item_carrinho` | 0/0/0 | 1/1/1 | 0/0/0 | 2/0/0 |
 | `pedido` | 0/0/0 | 1/1/0 | 2/0/0 | 3/3/3 |
-| `item_pedido` | 0/0/0 | 2/2/2 | 2/0/0 | 4/4/4 |
+| `item_pedido` | 0/0/0 | 2/0/0 | 2/0/0 | 4/4/4 |
 | `endereco` | 0/0/0 | 1/1/1 | 0/0/0 | 3/3/3 |
 | `pagamento` | 0/0/0 | 1/0/0 | 0/0/0 | 3/3/3 |
 | `entrega` | 0/0/0 | 1/0/0 | 2/2/0 | 3/3/3 |
@@ -80,6 +82,17 @@ Cada célula mostra as linhas alcançadas por **`SELECT` / `UPDATE` / `DELETE`**
 | Admin aprova pagamento | 1 | 1 |
 | Anônimo lê pedidos | 0 | 0 |
 | Anônimo cria categoria | NEGADO | NEGADO |
+| #38 Cliente altera `valor_total` do próprio pedido | NEGADO | NEGADO |
+| #38 Cliente troca o cupom do próprio pedido | NEGADO | NEGADO |
+| #38 Cliente confirma o próprio pedido | NEGADO | NEGADO |
+| #38 Cliente cancela o próprio pedido | 1 | 1 |
+| #38 Cliente altera preço de item do próprio pedido | 0 | 0 |
+| #38 Cliente altera quantidade de item do próprio pedido | 0 | 0 |
+| #38 Cliente apaga item do próprio pedido | 0 | 0 |
+| #38 Cliente insere item em pedido já fechado | NEGADO | NEGADO |
+| #38 Admin corrige `valor_total` de pedido | 1 | 1 |
+| #38 Anônimo cria usuário `ADMIN` | NEGADO | NEGADO |
+| #38 Anônimo cria usuário `CLIENTE` | 1 | 1 |
 
 ## Problemas encontrados pelos testes
 
@@ -89,6 +102,28 @@ Corrigidos em `src/main/sql/12_fix_rls_pedido_carrinho.sql`:
 2. **`carrinho` e `item_carrinho` sem `NULLIF`:** sessões anônimas que herdavam `''` do pooler recebiam erro `22P02` em vez de terem o acesso negado.
 3. **Cliente sem permissão para baixar estoque:** `produto_update` só alcança o vendedor dono ou o ADMIN, então o checkout não conseguiria atualizar o estoque. A função `baixar_estoque_pedido` faz isso apenas para os itens de um pedido do próprio cliente, e uma única vez.
 
-## Pontos de atenção
+4. **Pedido fechado reescrito pelo cliente (issue #38):** a matriz mostrava que o cliente podia alterar e apagar itens do próprio pedido e alterar o próprio pedido, inclusive `valor_total`, depois do checkout. Corrigido em `src/main/sql/17_endurecer_pedido.sql`:
+   - `item_pedido`: o cliente só insere itens no próprio pedido `CRIADO` e com estoque ainda não baixado (o que o checkout faz na mesma transação), pelo preço atual do produto. Alterar e apagar itens ficou com o ADMIN.
+   - `pedido`: um gatilho `BEFORE UPDATE` aceita do cliente apenas a transição `CRIADO -> CANCELADO`; qualquer outra alteração levanta `42501`. A policy sozinha não bastaria, porque não enxerga a linha antiga.
+   - `cancelar_pedido`: o cancelamento devolve ao estoque o que o checkout baixou, uma única vez.
+   - `usuario`/`admin`: só um ADMIN cria usuário com papel `ADMIN`, já que o cadastro público roda sem contexto.
 
-A matriz mostra que o **cliente pode alterar e apagar itens do próprio pedido, e alterar o próprio pedido**, inclusive `valor_total`, mesmo depois do checkout. Isso segue as policies definidas na issue #14, mas permite mudar preço e quantidade de uma compra já fechada, e deve ser restringido.
+## Testes por HTTP
+
+A coleção `docs/postman/marketplace-bd2.postman_collection.json` faz login com cada papel da carga inicial (JWT real, assinado pela API) e repete os casos obrigatórios. Com a API no ar e a carga aplicada, rode a pasta **1. RLS por HTTP** no Postman ou no Insomnia (importando a coleção) e ajuste `baseUrl`.
+
+| Caso por HTTP | Esperado | Obtido |
+| :--- | :--- | :--- |
+| Login com senha errada | 401 | 401 |
+| Cliente A lê pedido do cliente B | 404 | 404 |
+| Cliente A lê pagamento do cliente B | 404 | 404 |
+| Cliente A lista endereços | só os dela | só os dela |
+| Vendedor X lê pedido com produto dele | 200 | 200 |
+| Vendedor X lê pagamento desse pedido | 404 | 404 |
+| Admin lê pagamento de qualquer pedido | 200 | 200 |
+| Cliente aprova pagamento | 403 | 403 |
+| Vendedor X edita produto do vendedor Y | 403 | 403 |
+| Token adulterado | 401 | 401 |
+| Anônimo lista pedidos | 401 | 401 |
+
+O `404` em vez de `403` na leitura é proposital: para quem não tem acesso, o RLS faz o dado não existir, e a API não revela que ele existe. Os mesmos casos rodam automaticamente em `ApiIntegrationTest`.

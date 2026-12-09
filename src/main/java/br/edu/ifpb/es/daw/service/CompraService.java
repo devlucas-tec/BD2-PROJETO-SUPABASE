@@ -46,7 +46,10 @@ public class CompraService {
     private final ItemPedidoDAO itemPedidoDAO = new ItemPedidoDAOImpl();
     private final List<PosCheckoutListener> ouvintes;
 
-    /** Avisado depois do commit do checkout (ex.: o cache invalida os produtos vendidos). */
+    /**
+     * Avisado depois do commit de uma operação que mexeu no estoque (checkout
+     * e cancelamento): o cache, por exemplo, invalida esses produtos.
+     */
     public interface PosCheckoutListener {
         void aposCheckout(List<Long> idsProdutos);
     }
@@ -150,9 +153,14 @@ public class CompraService {
         if (pedido.getStatus() == StatusPedido.CANCELADO) {
             throw new ConflitoException("Pedido já está cancelado");
         }
-        if (!pedidoDAO.atualizarStatus(id, StatusPedido.CANCELADO)) {
-            throw new NaoEncontradoException("Pedido não encontrado: " + id);
+        try {
+            // Cancela e devolve o estoque na mesma transação (cancelar_pedido).
+            pedidoDAO.cancelar(id);
+        } catch (br.edu.ifpb.es.daw.dao.CheckoutException e) {
+            throw new ConflitoException(e.getMessage());
         }
+        List<Long> devolvidos = itemPedidoDAO.findByPedido(id).stream().map(ItemPedido::getIdProduto).toList();
+        ouvintes.forEach(o -> o.aposCheckout(devolvidos));
         return detalharPedido(id);
     }
 
