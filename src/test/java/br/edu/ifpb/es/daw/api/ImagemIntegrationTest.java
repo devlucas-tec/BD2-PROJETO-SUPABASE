@@ -254,10 +254,15 @@ class ImagemIntegrationTest {
         confirmar(dono, produto, chave, 422);
         assertFalse(s3.metadados(chave).isPresent(), "arquivo inválido deveria ter sido apagado");
 
-        // A URL foi pedida para um arquivo pequeno, mas o cliente manda 6 MB.
+        // A URL foi pedida para um arquivo pequeno, mas o cliente manda 6 MB. A assinatura não cobre o
+        // tamanho: um bucket com limite (Supabase com 5 MB) recusa o envio com 413; um bucket sem limite
+        // (MinIO local) aceita, e a confirmação rejeita e apaga o arquivo.
         JsonNode grande = pedirEnvio(dono, produto, "image/png", 100, 200);
-        assertEquals(200, enviar(grande, png(6 * 1024 * 1024)));
-        confirmar(dono, produto, grande.get("chave").asText(), 422);
+        int statusEnvio = enviar(grande, png(6 * 1024 * 1024));
+        assertTrue(statusEnvio == 200 || statusEnvio == 413, "envio de 6 MB respondeu " + statusEnvio);
+        if (statusEnvio == 200) {
+            confirmar(dono, produto, grande.get("chave").asText(), 422);
+        }
         assertFalse(s3.metadados(grande.get("chave").asText()).isPresent());
 
         mvc.perform(get("/produtos/" + produto + "/imagens")).andExpect(jsonPath("$.length()").value(0));
