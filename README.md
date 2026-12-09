@@ -15,17 +15,22 @@ O projeto foi migrado para uma arquitetura baseada em **JDBC nativo**, eliminand
 * **Gerenciamento Transacional Estrito (`TransactionalDataAccess`):** Centralização de abertura de conexões, desativação de `autoCommit`, injeção das variáveis de sessão no escopo `LOCAL` (transacional), execução de queries, `commit`/`rollback` e fechamento de conexões.
 * **Compatibilidade com Connection Pooling (Supabase / Supavisor / PgBouncer):** Configuração com `prepareThreshold=0` e tratamento de strings vazias com `NULLIF(..., '')` nas policies para suportar pooler em *transaction mode* na porta `6543`.
 * **Desacoplamento por DAOs:** Mapeamento explícito de linhas do `ResultSet` com interfaces funcionais (`RowMapper`).
+* **API HTTP com JWT:** o Spring cuida só do HTTP; todo acesso ao banco continua pelos DAOs JDBC e pelo RLS.
+* **Entrega final:** bloqueio otimista, cache Redis, imagens em object store S3 e vitrine que responde com o banco fora do ar (ver [Entrega final](#-entrega-final-requisitos-decisões-e-demonstração)).
 
 ---
 
 ## 🛠️ Tecnologias Utilizadas
 
 * **Linguagem:** Java 17+
-* **Acesso a Dados:** JDBC Puro (`org.postgresql:postgresql:42.7.10`)
+* **Acesso a Dados:** JDBC Puro (driver PostgreSQL) com pool **HikariCP**
 * **Banco de Dados:** PostgreSQL 15+ hospedado no [Supabase](https://supabase.com/)
 * **Pooler / Proxy de Conexão:** PgBouncer / Supavisor (Porta 6543 - Transaction Mode)
+* **API HTTP:** Spring Boot Web (só a camada HTTP, sem JPA), JWT (`jjwt`), BCrypt e Swagger (`springdoc`)
+* **Cache:** Redis com o cliente Jedis
+* **Object store:** protocolo S3 com o AWS SDK for Java v2 (Supabase Storage, AWS S3 ou MinIO)
 * **Gerenciamento de Configurações:** Dotenv Java (`io.github.cdimascio:dotenv-java:3.2.0`)
-* **Testes Automatizados:** JUnit 5 (`org.junit.jupiter:junit-jupiter:5.10.2`)
+* **Testes Automatizados:** JUnit 5, Mockito e MockMvc
 * **Build Tool:** Apache Maven
 
 ---
@@ -36,26 +41,32 @@ O projeto foi migrado para uma arquitetura baseada em **JDBC nativo**, eliminand
 src/
 ├── main/
 │   ├── java/br/edu/ifpb/es/daw/
+│   │   ├── api/              # Controllers HTTP, DTOs e tradução de erros (RFC 7807)
+│   │   ├── cache/            # Redis: ProdutoCache (cache-aside) e VitrineCache (stale-if-error)
+│   │   ├── config/           # AppEnv: variáveis do ambiente ou do .env
 │   │   ├── context/          # Gerenciamento de contexto da thread (TenantContext)
 │   │   ├── dao/              # Interfaces DAO, RowMapper e TransactionalDataAccess
 │   │   │   └── impl/         # Implementações JDBC dos DAOs (ProdutoDAOImpl, etc.)
 │   │   ├── entities/         # Classes de modelo / domínio (Usuario, Produto, etc.)
-│   │   ├── filter/           # Simulação/execução autenticada (JwtAuthenticationFilter)
-│   │   ├── main/             # Classes executáveis de teste manual
-│   │   └── util/             # Utilitários de conexão (DatabaseConnection)
+│   │   ├── filter/           # JwtAuthenticationFilter: token -> TenantContext
+│   │   ├── main/             # Classes executáveis de teste manual e MainSeed
+│   │   ├── security/         # JWT, senhas (BCrypt) e checagem de papel
+│   │   ├── service/          # Regras de negócio da API
+│   │   ├── storage/          # ObjectStorageService e implementação S3
+│   │   └── util/             # DatabaseConnection (pool HikariCP)
 │   └── sql/                  # Scripts DDL, RLS, Grants e correções no PostgreSQL
 └── test/
     └── java/br/edu/ifpb/es/daw/  # Testes de integração (ex: RlsContextIntegrationTest)
 ```
 
 ### 1. Camada de Persistência e Transação
-* **`DatabaseConnection`:** Gerencia a criação de conexões JDBC lendo variáveis do arquivo `.env` e assegurando o parâmetro `prepareThreshold=0`.
-* **`TransactionalDataAccess`:** Garante que toda operação execute dentro de uma transação explícita e propague o contexto RLS antes de qualquer comando SQL via `set_config('app.usuario_id', ?, true)` e `set_config('app.usuario_role', ?, true)`.
+* **`DatabaseConnection`:** Entrega conexões de um pool HikariCP configurado pelo `.env`, assegurando `prepareThreshold=0` e os tempos limite de conexão e de socket. Com `DB_POOL=false` volta ao `DriverManager`.
+* **`TransactionalDataAccess`:** Garante que toda operação execute dentro de uma transação explícita e propague o contexto RLS antes de qualquer comando SQL via `set_config('app.usuario_id', ?, true)` e `set_config('app.usuario_role', ?, true)`. Também aplica `statement_timeout` local de 2 s.
 * **`AbstractDAOImpl` & DAOs:** Implementações que recebem o callback da conexão transacional e executam comandos SQL preparados (`PreparedStatement`).
 
 ### 2. Contexto de Sessão e Autenticação
 * **`TenantContext`:** Armazena a identidade do usuário autenticado (`usuarioId` e `role`) em uma variável `ThreadLocal`.
-* **`JwtAuthenticationFilter`:** Interceptador que preenche o contexto antes da execução da operação e garante sua limpeza (`clear()`) no bloco `finally`.
+* **`JwtAuthenticationFilter`:** Filtro HTTP que valida o JWT, preenche o contexto antes da requisição e garante sua limpeza (`clear()`) no bloco `finally`. O papel vem só do token, nunca do corpo da requisição.
 
 ---
 
@@ -91,6 +102,16 @@ Execute os scripts no **SQL Editor** rigorosamente na ordem numérica:
    * Cria `endereco` e suas policies.
 10. `src/main/sql/14_ddl_pagamento_entrega_devolucao.sql` e `15_rls_pagamento_entrega_devolucao.sql`
     * Criam as tabelas de pós-venda e suas policies.
+11. `src/main/sql/16_auth_login.sql`
+    * Função `auth_buscar_credencial`, que permite o login sem abrir a leitura de `usuario` para anônimos.
+12. `src/main/sql/17_endurecer_pedido.sql`
+    * Pedido fechado não pode ser reescrito pelo cliente; cancelamento devolve o estoque (issue #38).
+13. `src/main/sql/18_produto_versao.sql`
+    * Coluna `versao` do bloqueio otimista de produto (issue #39).
+14. `src/main/sql/19_indice_vitrine.sql`
+    * Índice `(id_categoria, preco)` da vitrine (issue #42).
+15. `src/main/sql/20_produto_imagem.sql`
+    * Tabela `produto_imagem` com RLS, para os metadados das imagens (issue #41).
 
 > **⚠️ Sobre os blocos de validação:** os scripts terminam com um bloco `DO $$` que testa as próprias policies. Ele é **pulado de propósito** quando executado pelo SQL Editor, porque o usuário `postgres` do Supabase tem `BYPASSRLS` e as policies nem chegam a ser avaliadas para ele. A validação efetiva do RLS está nos testes de integração, que conectam como `app_ecommerce` (ver seção de Testes).
 
@@ -108,6 +129,14 @@ DB_URL=jdbc:postgresql://aws-0-sa-east-1.pooler.supabase.com:6543/postgres?prepa
 DB_USER=app_ecommerce
 DB_PASSWORD=sua_senha_aqui
 ```
+
+O `.env.example` traz também, sem valores reais:
+- `JWT_SECRET`, com pelo menos 32 bytes;
+- `REDIS_URL`, para o cache;
+- `S3_*`, para as imagens;
+- os ajustes opcionais do pool e dos tempos limite.
+
+Sem `REDIS_URL` a API funciona só com o banco; sem `S3_*`, só o upload de imagens responde 503.
 
 > **⚠️ Importante:** O parâmetro `prepareThreshold=0` na URL de conexão é obrigatório para evitar conflitos de prepared statements reutilizados pelo PgBouncer em modo de transação.
 
@@ -147,6 +176,9 @@ DB_PASSWORD=sua_senha_aqui
 | **`devolucao`** | `INSERT` | Cliente dono, apenas como `SOLICITADA`, ou `ADMIN`. |
 | **`devolucao`** | `UPDATE` | Vendedor com produto no pedido ou `ADMIN`. |
 | **`devolucao`** | `DELETE` | Exclusivo para usuários com papel `ADMIN`. |
+| **`produto_imagem`** | `SELECT` | Público, como `produto` (a URL do arquivo é assinada e temporária). |
+| **`produto_imagem`** | `INSERT` / `DELETE` | Vendedor dono do produto ou `ADMIN`. |
+| **`produto_imagem`** | `UPDATE` | Exclusivo para usuários com papel `ADMIN`. |
 
 O resultado medido de cada papel, tabela e operação está em [`docs/relatorio-rls.md`](docs/relatorio-rls.md).
 
@@ -211,30 +243,30 @@ A FK crua (`Produto.idVendedor`) está sempre preenchida, então nada no domíni
 
 ### Executando os cenários de catálogo
 
-O projeto não tem camada HTTP desde a issue #2 (remoção de Spring/JPA). O equivalente a "o endpoint responde" são as classes de `main/`: cada bloco é a requisição que um controller faria, executada pelo `JwtAuthenticationFilter` — que é quem preenche o `TenantContext` e, portanto, quem determina o que o RLS vai permitir.
+Além da API HTTP, as classes de `main/` continuam exercitando os DAOs direto: cada bloco é a requisição que um controller faria, executada pelo `JwtAuthenticationFilter`, que é quem preenche o `TenantContext` e, portanto, quem determina o que o RLS vai permitir.
 
-Empacote uma vez (o `maven-shade-plugin` já inclui driver e dotenv no jar):
+Empacote uma vez:
 
 ```bash
 ./mvnw -q clean package -DskipTests
 ```
 
-E rode o cenário desejado:
+O jar é o da API (Spring Boot). Para rodar outra classe principal, indique-a com `-Dloader.main`:
 
 ```bash
-java -cp target/crud-jpa-template-0.0.1-SNAPSHOT.jar br.edu.ifpb.es.daw.main.MainCategoriaSave
+java -Dloader.main=br.edu.ifpb.es.daw.main.MainCategoriaSave -jar target/crud-jpa-template-0.0.1-SNAPSHOT.jar
 ```
 
 ```bash
-java -cp target/crud-jpa-template-0.0.1-SNAPSHOT.jar br.edu.ifpb.es.daw.main.MainProdutoSave
+java -Dloader.main=br.edu.ifpb.es.daw.main.MainProdutoSave -jar target/crud-jpa-template-0.0.1-SNAPSHOT.jar
 ```
 
 ```bash
-java -cp target/crud-jpa-template-0.0.1-SNAPSHOT.jar br.edu.ifpb.es.daw.main.MainCupomSave
+java -Dloader.main=br.edu.ifpb.es.daw.main.MainCupomSave -jar target/crud-jpa-template-0.0.1-SNAPSHOT.jar
 ```
 
 ```bash
-java -cp target/crud-jpa-template-0.0.1-SNAPSHOT.jar br.edu.ifpb.es.daw.main.MainAvaliacaoSave
+java -Dloader.main=br.edu.ifpb.es.daw.main.MainAvaliacaoSave -jar target/crud-jpa-template-0.0.1-SNAPSHOT.jar
 ```
 
 Cada um monta o próprio cenário, exercita as operações sob identidades diferentes — dono, terceiro e anônimo — e remove tudo que criou ao final. `MainCupomSave` é o que mostra na prática a diferença entre `findByCodigo` (varia com o papel) e `findValidoByCodigo` (não varia).
@@ -266,8 +298,169 @@ Tudo acontece na mesma transação: cria o pedido, insere os itens, baixa o esto
 `MainSeed` cria 1 admin, 3 clientes, 2 vendedores, categorias, produtos e pedidos cruzados. Ela não apaga nada, e rodar de novo não altera os dados:
 
 ```bash
-java -cp target/crud-jpa-template-0.0.1-SNAPSHOT.jar br.edu.ifpb.es.daw.main.MainSeed
+java -Dloader.main=br.edu.ifpb.es.daw.main.MainSeed -jar target/crud-jpa-template-0.0.1-SNAPSHOT.jar
 ```
+
+As contas da carga usam senhas **só de desenvolvimento**, guardadas com BCrypt. Nunca rode a carga num banco de produção.
+
+| Papel | E-mails | Senha |
+| :--- | :--- | :--- |
+| `ADMIN` | `admin@seed.exemplo.local` | `Admin@Seed123` |
+| `CLIENTE` | `ana@`, `bruno@` e `carla@seed.exemplo.local` | `Cliente@Seed123` |
+| `VENDEDOR` | `loja.x@` e `loja.y@seed.exemplo.local` | `Vendedor@Seed123` |
+
+---
+
+## 🚀 Entrega final: requisitos, decisões e demonstração
+
+### Subir tudo localmente
+
+```bash
+# Redis e um object store S3 local (MinIO) para desenvolvimento
+docker run -d --name bd2-redis -p 6379:6379 redis:7
+docker run -d --name bd2-minio -p 9000:9000 -e MINIO_ROOT_USER=<usuario> -e MINIO_ROOT_PASSWORD=<senha> bitnamilegacy/minio
+docker exec bd2-minio mc alias set local http://localhost:9000 <usuario> <senha>
+docker exec bd2-minio mc mb local/produtos-imagens local/produtos-imagens-test
+
+# .env: DB_*, JWT_SECRET, REDIS_URL=redis://localhost:6379, S3_ENDPOINT=http://localhost:9000 e S3_* (ver .env.example)
+./mvnw -DskipTests package
+java -jar target/crud-jpa-template-0.0.1-SNAPSHOT.jar      # API em http://localhost:8080
+```
+
+A documentação interativa fica em `http://localhost:8080/swagger-ui.html`. No Supabase, use o Redis Cloud ou o Upstash **na mesma região do banco**, e os buckets privados `produtos-imagens` e `produtos-imagens-test` do Storage, com a conexão S3 ativada.
+
+### Requisito, endpoint e issue
+
+| Requisito | Endpoints | Issue | Onde comprovar |
+| :--- | :--- | :--- | :--- |
+| Isolamento por RLS | todos | #20, #38 | `docs/testes-rls.sql` (243 casos), `docs/relatorio-rls.md`, pasta 1 da coleção |
+| API com autenticação JWT | `POST /auth/login`, `POST /clientes`, `POST /vendedores` | #37 | `ApiIntegrationTest`, Swagger |
+| Catálogo e compra | `/categorias`, `/produtos`, `/carrinho`, `/checkout`, `/pedidos` | #37 | `ApiIntegrationTest` |
+| Pós-venda | `/enderecos`, `/pedidos/{id}/pagamento`, `/entrega`, `/devolucoes` | #37 | `ApiIntegrationTest` |
+| Bloqueio otimista (ACID) | `PUT /produtos/{id}` | #39 | `BloqueioOtimistaIntegrationTest`, roteiro passo 2 |
+| Cache-aside | `GET /produtos/{id}` | #40 | `CacheIntegrationTest`, roteiro passo 3 |
+| Imagens em object store | `POST /produtos/{id}/imagens/upload-url`, `POST /produtos/{id}/imagens`, `GET` e `DELETE /produtos/{id}/imagens/...` | #41 | `ImagemIntegrationTest`, roteiro passo 4 |
+| Vitrine disponível e rápida (CAP) | `GET /produtos` | #42 | `CatalogoServiceCacheTest`, `PoolContextoIntegrationTest`, pasta 3 da coleção |
+
+### RLS: o banco decide quem vê o quê (#38)
+
+- **Problema:** a API não pode ser a única barreira. Um bug num serviço não deve expor dados de outro usuário.
+- **Decisão:** toda transação leva `app.usuario_id` e `app.usuario_role`, que vêm só do JWT, e as policies com `FORCE ROW LEVEL SECURITY` filtram cada tabela. A role `app_ecommerce` não tem `BYPASSRLS`.
+- **Pedido fechado:** um gatilho só aceita do cliente a transição `CRIADO -> CANCELADO`, porque a policy não enxerga a linha antiga.
+- **Login:** feito por uma função `SECURITY DEFINER` que devolve só o hash e o papel de um e-mail, sem abrir `usuario` para anônimos.
+- **Onde:** `src/main/sql/`, `TransactionalDataAccess`, `JwtAuthenticationFilter`.
+- **Como testar:** `psql ... -f docs/testes-rls.sql` como `app_ecommerce`; pasta **1. RLS por HTTP** da coleção.
+
+### Bloqueio otimista na edição de produto (#39)
+
+- **Problema:** dois vendedores (ou o vendedor e um ADMIN) editam o mesmo produto a partir da mesma leitura, e a segunda gravação apaga a primeira sem aviso.
+- **Decisão:** coluna `produto.versao`. O `PUT` envia a versão lida e o `UPDATE ... WHERE id_produto = ? AND versao = ?` só grava se ela ainda for a atual. Zero linhas é 409, com `versaoInformada` e `versaoAtual`.
+- **Zero linhas pode ter três causas:** produto inexistente (404), RLS negou (403) ou versão velha (409). Uma sonda na mesma transação separa as três.
+- **Checkout e cancelamento também incrementam a versão**, porque mudam o estoque.
+- **Onde:** `18_produto_versao.sql`, `ProdutoDAOImpl.atualizar`, `CatalogoService.editarProduto`.
+- **Como testar:** roteiro passo 2; `BloqueioOtimistaIntegrationTest` dispara edições simultâneas e confere que só uma grava.
+
+### Cache-aside do detalhe de produto (#40)
+
+- **Problema:** `GET /produtos/{id}` é muito lido e pouco alterado.
+- **Decisão:** a aplicação controla o cache explicitamente (`ProdutoCache`).
+  - O Redis é consultado primeiro. Na falta (MISS), o produto vem do banco e é guardado em `produto:{id}`, como JSON, por 10 minutos.
+  - Depois do commit de `PUT`, `DELETE`, checkout e cancelamento, a chave é apagada.
+  - Produto inexistente não é guardado.
+  - O preço passa pelo JSON como decimal e volta como `BigDecimal` exato.
+  - Só produto vai para o cache: ele tem leitura pública no RLS, e o cache não passa pelo RLS.
+- **Redis fora do ar:** tempo limite de 200 ms; depois de uma falha, o Redis fica de lado por 5 s e a API segue pelo banco, sem 500.
+- **Cabeçalho:** `X-Cache: HIT` ou `MISS`.
+- **Onde:** `cache/ProdutoCache`, `cache/RedisArmazemCache`, `CatalogoService.consultarProduto`.
+- **Como testar:** roteiro passo 3; `CacheIntegrationTest`, `RedisArmazemCacheTest`.
+
+### Imagens de produto em object store S3 (#41)
+
+- **Problema:** arquivos não devem ficar no banco nem passar pela API.
+- **Decisão:** o fluxo usa URLs pré-assinadas.
+  1. `POST /produtos/{id}/imagens/upload-url` devolve uma URL de `PUT` válida por 10 minutos e a chave `produtos/{id}/{uuid}.{ext}`. O nome do arquivo do usuário nunca entra na chave.
+  2. O cliente envia o arquivo direto para o bucket.
+  3. `POST /produtos/{id}/imagens` confere o arquivo no bucket:
+     - `HeadObject` para tipo e tamanho;
+     - os primeiros bytes, para confirmar que é mesmo JPEG, PNG ou WebP;
+     - o prefixo da chave.
+
+     Arquivo inválido é apagado do bucket.
+  4. O banco guarda só a chave em `produto_imagem`. A URL de leitura (1 hora) é gerada a cada resposta, nunca guardada no banco nem no Redis.
+- **Limites:** JPEG, PNG ou WebP, até 5 MB e até 5 imagens por produto. A API confere, e o banco confere de novo por `CHECK` e por um gatilho.
+- **Acesso:** só o vendedor dono ou um ADMIN. A API confere antes de assinar qualquer URL, porque as chaves S3 ignoram as políticas do Storage, e o RLS de `produto_imagem` confere de novo ao gravar.
+- **Remoção:** apagar a imagem ou o produto remove os arquivos do bucket.
+- **Onde:** `storage/`, `ImagemService`, `20_produto_imagem.sql`.
+- **Como testar:** roteiro passo 4; `ImagemIntegrationTest` usa o bucket `produtos-imagens-test` e apaga o que cria.
+
+### Vitrine disponível e rápida (#42)
+
+- **Problema:** a vitrine precisa responder rápido e continuar no ar se o banco ficar lento ou cair.
+- **Pool:** o HikariCP substituiu o `DriverManager`, que abria uma conexão a cada operação e era o maior custo de latência.
+- **Tempos limite de 2 s:** `connectTimeout`, espera por conexão no pool e `statement_timeout` local.
+- **Cópias da vitrine:** cada listagem fica em `vitrine:{hash dos filtros}`.
+  - Por 60 s a cópia é **recente** e servida sem ir ao banco.
+  - Por 24 h ela é **reserva**: se o banco falhar, a API devolve essa cópia com `X-Data-Stale: true`, `Warning` e `Age`.
+  - Sem reserva, a resposta é 503, nunca uma lista vazia que pareça verdadeira.
+- **Paginação:** `page` e `size`, padrão 20, máximo 50.
+- **Ordenação:** `ordem=preco` usa o índice `(id_categoria, preco)`. O total da página sai de um `COUNT` separado, porque `count(*) OVER ()` obrigava a ler a categoria inteira e anulava o índice.
+- **Onde:** `cache/VitrineCache`, `CatalogoService.listarProdutos`, `DatabaseConnection`, `19_indice_vitrine.sql`.
+- **Como testar:** pasta **3. Banco fora do ar** da coleção; `docs/explain-vitrine.sql`; `PoolContextoIntegrationTest` confere que o pool não vaza contexto de RLS entre requisições.
+
+### ACID e CAP
+
+- **Atomicidade e consistência no checkout:** pedido, itens, baixa de estoque e limpeza do carrinho acontecem numa única transação. Se algo falhar, nada é gravado. Estoque e preço são validados no banco, nunca no cache.
+- **Isolamento:** o bloqueio otimista impede a atualização perdida sem segurar locks entre a leitura e a escrita do usuário. A baixa de estoque usa `UPDATE ... WHERE estoque >= quantidade`, então duas compras simultâneas não vendem o mesmo item.
+- **Durabilidade:** só o commit do banco conta. O cache é apagado depois do commit, nunca antes, e é sempre descartável.
+- **CAP por caso de uso:**
+
+  | Operação | Escolha | Na falha do banco |
+  | :--- | :--- | :--- |
+  | `GET /produtos` (vitrine) | **AP**: disponibilidade e latência | Responde com a cópia reserva, marcada como desatualizada |
+  | `GET /produtos/{id}` | AP enquanto houver cópia em cache | Cópia em cache até 10 min; depois, 503 |
+  | Checkout e escritas | **CP**: consistência | Falha com 503 e não usa o cache |
+
+### Resultados medidos
+
+As medições foram feitas localmente, com 8 requisições concorrentes. O ambiente e o método estão em [`docs/desempenho.md`](docs/desempenho.md).
+
+| Medida | Antes | Depois |
+| :--- | ---: | ---: |
+| Vitrine, p95 | 128,5 ms | 37,2 ms |
+| Vitrine, requisições por segundo | 85 | 432 |
+| Detalhe de produto, p95 | 82,7 ms | 26,0 ms |
+| Página da vitrine por preço no banco (`EXPLAIN ANALYZE`, 200 mil produtos) | 37,3 ms | 0,22 ms |
+
+"Antes" é o `DriverManager` sem cache nem índice; "depois" é o pool HikariCP com o cache Redis e o índice.
+
+| Detalhe de produto | p50 | p95 |
+| :--- | ---: | ---: |
+| MISS (banco) | 10,5 ms | 32,4 ms |
+| HIT (Redis) | 5,4 ms | 27,7 ms |
+
+Com o banco parado, a vitrine já consultada respondeu 200 com `X-Data-Stale: true` em 2 s, e o checkout respondeu 503. Com o banco de volta, as respostas se atualizaram sem reiniciar a API.
+
+### Roteiro de demonstração
+
+Importe `docs/postman/marketplace-bd2.postman_collection.json` no Postman ou no Insomnia e ajuste `baseUrl`. Com a carga inicial aplicada e a API no ar, rode as pastas em ordem:
+
+1. **RLS:** pasta 2, passos "1.". A cliente A não encontra o pedido do cliente B (404) e o vendedor não vê o pagamento do pedido (404).
+2. **Bloqueio otimista:** passos "2.". O primeiro `PUT` com a versão lida grava; o segundo, com a mesma versão, recebe 409.
+3. **Cache:** passos "3.". A primeira leitura vem com `X-Cache: MISS`, a segunda com `HIT`. Para ver a API sem Redis, pare o container do Redis e repita: 200 com `MISS`.
+4. **Object store:** passos "4.". A coleção pede a URL, envia `docs/postman/exemplo.png` direto para o bucket, confirma e abre a imagem pela URL assinada. Mostre o arquivo no painel do Storage (ou no MinIO): sem assinatura, o acesso é recusado (403). A limpeza no fim apaga o produto e a imagem.
+5. **Disponibilidade:** espere 60 s depois da pasta 2 e deixe o banco inacessível. Localmente, use `docker pause` no container do PostgreSQL. No Supabase, troque `DB_URL` por um host inválido e reinicie a API depois de uma consulta à vitrine. Rode a pasta 3: a vitrine responde 200 com `X-Data-Stale: true`, uma página nunca consultada responde 503 e o checkout responde 503.
+
+A coleção usa só as senhas de desenvolvimento da carga inicial; nenhuma credencial real fica nela nem nesta documentação.
+
+### Limitações conhecidas
+
+- **Vitrine desatualizada durante uma falha:** é a escolha AP. Preço e estoque exibidos podem estar até 24 h atrasados enquanto o banco está fora, sempre com `X-Data-Stale`. O checkout recalcula tudo no banco.
+- **Vitrine atrasada até 60 s mesmo com o banco no ar:** uma edição de produto aparece no detalhe na hora (a chave é apagada), mas a listagem pode levar até 60 s.
+- **Primeira requisição com o banco travado leva 2 s:** é o tempo limite do pool antes de servir a reserva.
+- **Arquivo órfão no bucket:** se o bucket falhar depois que o produto foi apagado do banco, os arquivos ficam lá e o erro vai para o log. Não há uma rotina de limpeza periódica.
+- **URL de envio:** a assinatura cobre o tipo, mas não o tamanho. Um arquivo maior que o pedido chega ao bucket, e a confirmação o rejeita e apaga.
+- **Recriar o banco não limpa o Redis nem o bucket:** as sequências recomeçam, e o cadastro de produto apaga a chave do próprio id por precaução. Em ambiente de desenvolvimento, limpe o Redis ao recriar o banco.
+- **Medições locais:** banco, Redis e API estavam na mesma máquina. No Supabase a latência de rede aumenta os tempos e, em geral, o ganho do pool e do cache.
 
 ---
 
@@ -292,10 +485,21 @@ Os testes conectam no banco como `app_ecommerce` — uma role **sem** `BYPASSRLS
 | `CupomAvaliacaoRlsIntegrationTest` | Policies de `cupom` e `avaliacao` em SQL cru (issue #9), incluindo os dois critérios de aceite. |
 | `CupomAvaliacaoDaoIntegrationTest` | DAOs de `cupom` e `avaliacao` (issue #10): mapeamento, agregação, carimbo de data e comportamento sob cada identidade. |
 | `PedidoPosVendaIntegrationTest` | Checkout, endereço e pós-venda (issues #15 a #19), incluindo rollback e os critérios de aceite de cada issue. |
+| `PedidoFechadoIntegrationTest` | Pedido fechado não pode ser reescrito pelo cliente (issue #38). |
+| `JwtServiceTest` | Emissão e validação do JWT (issue #37). |
+| `api.ApiIntegrationTest` | Fluxo da API por HTTP com JWT real, inclusive os casos obrigatórios de RLS (issues #37 e #20). |
+| `api.BloqueioOtimistaIntegrationTest` | 409 em edição com versão antiga e edições simultâneas (issue #39). |
+| `api.CacheIntegrationTest` | `MISS`/`HIT`, invalidação depois de `PUT` e checkout, vitrine em cache (issues #40 e #42). |
+| `api.ImagemIntegrationTest` | Upload por URL assinada, validação, 403, limite de 5 e limpeza do bucket (issue #41). |
+| `cache.ProdutoCacheTest`, `cache.RedisArmazemCacheTest` | Formato da entrada, preço exato, URL fora do cache e Redis fora do ar (issue #40). |
+| `service.CatalogoServiceCacheTest` | Vitrine recente, reserva, 503 sem reserva e limite de `size` (issue #42). |
+| `dao.PoolContextoIntegrationTest` | Pool sem vazamento de contexto RLS e `statement_timeout` de 2 s (issue #42). |
 
 A matriz completa de RLS, por papel, tabela e operação, está em `docs/testes-rls.sql`.
 
-Cada classe é **pulada** (não quebrada) quando falta o `.env` na raiz ou quando as tabelas que ela testa ainda não foram criadas.
+Cada classe é **pulada** (não quebrada) quando falta o `.env` na raiz, quando as tabelas que ela testa ainda não foram criadas ou, nos testes de cache e de imagens, quando o Redis ou o object store não estão acessíveis.
+
+Com o PostgreSQL, o Redis e o MinIO locais, a suíte roda 106 testes sem nenhum pulado.
 
 > ⚠️ **Mergear o PR não aplica o DDL.** Os scripts de `src/main/sql/` precisam ser executados no SQL Editor do Supabase. Enquanto isso não acontece, os testes das tabelas correspondentes ficam pulados e o build passa verde sem ter verificado nada — confira a contagem de testes, não só o `BUILD SUCCESS`.
 

@@ -15,9 +15,9 @@ import java.sql.SQLException;
  * Todo acesso a dados DEVE passar por esta classe.
  *
  * O fluxo interno de executeInTransaction() é:
- * 1. Abrir conexão (DriverManager)
+ * 1. Pegar conexão do pool (DatabaseConnection, HikariCP)
  * 2. setAutoCommit(false) — inicia transação explícita
- * 3. SET LOCAL app.usuario_id e app.usuario_role (se autenticado)
+ * 3. SET LOCAL statement_timeout, app.usuario_id e app.usuario_role (se autenticado)
  * 4. Executar a lógica do DAO (callback)
  * 5. Commit em sucesso / Rollback em erro
  * 6. Fechar conexão (restaurando autoCommit antes)
@@ -41,6 +41,9 @@ public class TransactionalDataAccess {
             "SELECT set_config('app.usuario_id', ?, true)";
     private static final String SET_USUARIO_ROLE =
             "SELECT set_config('app.usuario_role', ?, true)";
+    // Tempo limite de cada comando (issue #42), também LOCAL: vale só nesta transação.
+    private static final String SET_STATEMENT_TIMEOUT =
+            "SELECT set_config('statement_timeout', ?, true)";
 
     /**
      * Executa uma ação dentro de uma transação com contexto RLS.
@@ -58,7 +61,8 @@ public class TransactionalDataAccess {
             // 2. Iniciar transação explícita
             conn.setAutoCommit(false);
 
-            // 3. Propagar contexto RLS (se autenticado)
+            // 3. Tempo limite e contexto RLS (se autenticado)
+            setStatementTimeout(conn);
             setRlsContext(conn);
 
             // 4. Executar lógica do DAO
@@ -126,6 +130,17 @@ public class TransactionalDataAccess {
         }
     }
 
+    private static void setStatementTimeout(Connection conn) throws SQLException {
+        int ms = br.edu.ifpb.es.daw.config.AppEnv.getInt("DB_STATEMENT_TIMEOUT_MS", 2000);
+        if (ms <= 0) {
+            return;
+        }
+        try (PreparedStatement stmt = conn.prepareStatement(SET_STATEMENT_TIMEOUT)) {
+            stmt.setString(1, ms + "ms");
+            stmt.executeQuery();
+        }
+    }
+
     private static void rollbackQuietly(Connection conn) {
         if (conn != null) {
             try {
@@ -140,7 +155,7 @@ public class TransactionalDataAccess {
         if (conn != null) {
             try {
                 // Restaurar autoCommit antes de fechar
-                // (boas práticas mesmo com DriverManager)
+                // (o pool também restaura, mas não custa garantir)
                 conn.setAutoCommit(true);
                 conn.close();
             } catch (SQLException ignored) {

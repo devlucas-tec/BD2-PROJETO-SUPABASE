@@ -107,6 +107,7 @@ public class PedidoDAOImpl extends AbstractDAOImpl<Pedido> implements PedidoDAO 
             """;
 
     private static final String BAIXAR_ESTOQUE_SQL = "SELECT baixar_estoque_pedido(?)";
+    private static final String CANCELAR_SQL = "SELECT cancelar_pedido(?)";
     private static final String LIMPAR_CARRINHO_SQL = "DELETE FROM item_carrinho WHERE carrinho_id = ?";
     private static final String TOCAR_CARRINHO_SQL = "UPDATE carrinho SET data_ultima_atualizacao = ? WHERE id = ?";
 
@@ -177,6 +178,20 @@ public class PedidoDAOImpl extends AbstractDAOImpl<Pedido> implements PedidoDAO 
                 stmt.executeUpdate();
             }
         });
+    }
+
+    @Override
+    public void cancelar(Long idPedido) {
+        try {
+            TransactionalDataAccess.executeInTransactionVoid(conn -> {
+                try (PreparedStatement stmt = conn.prepareStatement(CANCELAR_SQL)) {
+                    stmt.setLong(1, idPedido);
+                    stmt.executeQuery();
+                }
+            });
+        } catch (RuntimeException e) {
+            throw traduzir(e);
+        }
     }
 
     @Override

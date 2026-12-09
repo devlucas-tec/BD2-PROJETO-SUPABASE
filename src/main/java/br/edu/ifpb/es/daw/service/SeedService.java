@@ -4,6 +4,7 @@ import br.edu.ifpb.es.daw.dao.*;
 import br.edu.ifpb.es.daw.dao.impl.*;
 import br.edu.ifpb.es.daw.entities.*;
 import br.edu.ifpb.es.daw.filter.JwtAuthenticationFilter;
+import br.edu.ifpb.es.daw.security.Senhas;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -16,7 +17,11 @@ import java.time.LocalDate;
  * carga também passa pelas policies, em vez de contorná-las.
  *
  * Não apaga nada. Se o admin da carga já existir, nada é feito, então rodar de
- * novo é seguro. As senhas são fictícias: o projeto ainda não tem login.
+ * novo é seguro.
+ *
+ * As senhas são de DESENVOLVIMENTO e ficam gravadas como hash BCrypt (issue
+ * #37). Servem para o login em POST /auth/login e estão documentadas no README.
+ * Não use esta carga em um banco acessível ao público.
  */
 public class SeedService {
 
@@ -27,7 +32,10 @@ public class SeedService {
     public static final String EMAIL_LOJA_X = "loja.x@seed.exemplo.local";
     public static final String EMAIL_LOJA_Y = "loja.y@seed.exemplo.local";
 
-    private static final String SENHA_FICTICIA = "seed-sem-login";
+    /** Senhas de desenvolvimento, uma por papel. */
+    public static final String SENHA_ADMIN = "Admin@Seed123";
+    public static final String SENHA_CLIENTE = "Cliente@Seed123";
+    public static final String SENHA_VENDEDOR = "Vendedor@Seed123";
     private static final String CUPOM = "SEED10";
 
     /** O ADMIN é liberado pelo papel; o id só precisa ser válido. */
@@ -70,7 +78,7 @@ public class SeedService {
         Admin admin = new Admin();
 
         JwtAuthenticationFilter.executeAuthenticated(ID_ADMIN_BOOTSTRAP, "ADMIN", () -> {
-            preencherUsuario(admin, "Admin Seed", EMAIL_ADMIN);
+            preencherUsuario(admin, "Admin Seed", EMAIL_ADMIN, SENHA_ADMIN);
             adminDAO.save(admin);
 
             salvarCliente(ana, "Ana Seed", EMAIL_ANA, "(83) 90000-0001");
@@ -129,20 +137,20 @@ public class SeedService {
         return true;
     }
 
-    private void preencherUsuario(Usuario usuario, String nome, String email) {
+    private void preencherUsuario(Usuario usuario, String nome, String email, String senha) {
         usuario.setNome(nome);
         usuario.setEmail(email);
-        usuario.setSenhaHash(SENHA_FICTICIA);
+        usuario.setSenhaHash(Senhas.hash(senha));
     }
 
     private void salvarCliente(Cliente cliente, String nome, String email, String telefone) {
-        preencherUsuario(cliente, nome, email);
+        preencherUsuario(cliente, nome, email, SENHA_CLIENTE);
         cliente.setTelefone(telefone);
         clienteDAO.save(cliente);
     }
 
     private void salvarVendedor(Vendedor vendedor, String nome, String email, String cnpj) {
-        preencherUsuario(vendedor, nome, email);
+        preencherUsuario(vendedor, nome, email, SENHA_VENDEDOR);
         vendedor.setRazaoSocial(nome + " LTDA");
         vendedor.setCnpjCpf(cnpj);
         vendedorDAO.save(vendedor);

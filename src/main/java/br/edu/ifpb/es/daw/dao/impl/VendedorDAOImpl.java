@@ -29,10 +29,18 @@ public class VendedorDAOImpl extends AbstractDAOImpl<Vendedor> implements Vended
         return v;
     };
 
+    /**
+     * O id vem da sequence antes do INSERT, sem RETURNING: o cadastro é público
+     * (POST /clientes e POST /vendedores, issue #37) e roda sem contexto RLS.
+     * Um RETURNING obrigaria a nova linha a passar também pela policy de SELECT
+     * de usuario, que só libera o próprio usuário ou o ADMIN, e o cadastro
+     * anônimo seria recusado.
+     */
+    private static final String PROXIMO_ID_SQL = "SELECT nextval('seq_usuario_id')";
+
     private static final String INSERT_USUARIO_SQL = """
-            INSERT INTO usuario (nome, email, senha_hash, role, ativo, data_cadastro, data_atualizacao, dtype)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            RETURNING id
+            INSERT INTO usuario (id, nome, email, senha_hash, role, ativo, data_cadastro, data_atualizacao, dtype)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
 
     private static final String INSERT_VENDEDOR_SQL = "INSERT INTO vendedor (id, razao_social, cnpj_cpf) VALUES (?, ?, ?)";
@@ -71,21 +79,23 @@ public class VendedorDAOImpl extends AbstractDAOImpl<Vendedor> implements Vended
         vendedor.setDtype("VENDEDOR");
 
         TransactionalDataAccess.executeInTransactionVoid(conn -> {
-            try (PreparedStatement stmt = conn.prepareStatement(INSERT_USUARIO_SQL)) {
-                stmt.setString(1, vendedor.getNome());
-                stmt.setString(2, vendedor.getEmail());
-                stmt.setString(3, vendedor.getSenhaHash());
-                stmt.setString(4, vendedor.getRole());
-                stmt.setBoolean(5, vendedor.isAtivo());
-                stmt.setTimestamp(6, Timestamp.valueOf(vendedor.getDataCadastro()));
-                stmt.setTimestamp(7, Timestamp.valueOf(vendedor.getDataAtualizacao()));
-                stmt.setString(8, vendedor.getDtype());
+            try (PreparedStatement stmt = conn.prepareStatement(PROXIMO_ID_SQL);
+                 ResultSet rs = stmt.executeQuery()) {
+                rs.next();
+                vendedor.setId(rs.getLong(1));
+            }
 
-                try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) {
-                        vendedor.setId(rs.getLong("id"));
-                    }
-                }
+            try (PreparedStatement stmt = conn.prepareStatement(INSERT_USUARIO_SQL)) {
+                stmt.setLong(1, vendedor.getId());
+                stmt.setString(2, vendedor.getNome());
+                stmt.setString(3, vendedor.getEmail());
+                stmt.setString(4, vendedor.getSenhaHash());
+                stmt.setString(5, vendedor.getRole());
+                stmt.setBoolean(6, vendedor.isAtivo());
+                stmt.setTimestamp(7, Timestamp.valueOf(vendedor.getDataCadastro()));
+                stmt.setTimestamp(8, Timestamp.valueOf(vendedor.getDataAtualizacao()));
+                stmt.setString(9, vendedor.getDtype());
+                stmt.executeUpdate();
             }
 
             try (PreparedStatement stmt = conn.prepareStatement(INSERT_VENDEDOR_SQL)) {

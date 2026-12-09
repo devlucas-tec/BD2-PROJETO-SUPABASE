@@ -40,4 +40,14 @@ public interface PedidoDAO extends DAO<Pedido> {
      * @throws IllegalStateException se não houver usuário autenticado
      */
     Pedido checkout(String codigoCupom);
+
+    /**
+     * Cancela o pedido pela função cancelar_pedido (17_endurecer_pedido.sql),
+     * que devolve ao estoque o que o checkout baixou. O cliente só cancela o
+     * próprio pedido enquanto ele está CRIADO; o ADMIN cancela qualquer um que
+     * ainda não esteja cancelado.
+     *
+     * @throws CheckoutException se o status atual não permite o cancelamento
+     */
+    void cancelar(Long idPedido);
 }

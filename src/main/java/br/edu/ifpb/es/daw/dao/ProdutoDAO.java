@@ -57,4 +57,52 @@ public interface ProdutoDAO extends DAO<Produto> {
      * @return o mesmo produto, com o vendedor materializado quando permitido
      */
     Produto carregarVendedor(Produto produto);
+
+    /** Resultado de uma edição com bloqueio otimista. */
+    enum ResultadoEdicao {
+        /** A linha foi alterada e a versão subiu 1. */
+        ATUALIZADO,
+        /** O produto não existe. */
+        INEXISTENTE,
+        /** O produto existe, mas o RLS não deixa o contexto atual escrevê-lo. */
+        NEGADO
+    }
+
+    /**
+     * Edição com bloqueio otimista (issue #39): grava nome, descrição, estoque,
+     * preço e categoria só se a versão atual ainda for a versão lida, e sobe a
+     * versão em 1. Em caso de sucesso, produto.versao recebe a nova versão.
+     *
+     * O UPDATE devolve 0 linhas em três situações diferentes, que são
+     * separadas na mesma transação:
+     * produto inexistente, RLS negou a escrita, ou versão desatualizada.
+     * Quem não pode escrever o produto recebe NEGADO mesmo com a versão
+     * errada: o bloqueio não revela a versão a quem não tem permissão.
+     *
+     * @throws ConflitoDeVersaoException se o produto pode ser escrito pelo
+     *         contexto atual, mas a versão lida não é mais a atual
+     */
+    ResultadoEdicao atualizar(Produto produto, long versaoLida);
+
+    /**
+     * Remove o produto.
+     *
+     * @return true se a linha foi removida; false se o produto não existe
+     *         ou se o RLS negou a remoção ao contexto atual
+     */
+    boolean remover(Long idProduto);
+
+    /**
+     * Vitrine paginada, ordenada por id, com filtros opcionais.
+     *
+     * @param idCategoria filtra pela categoria (null = todas)
+     * @param idVendedor  filtra pelo vendedor (null = todos)
+     * @param pagina      página a partir de 0
+     * @param tamanho     linhas por página
+     * @param ordem       RECENTES (id) ou PRECO (menor preço primeiro; usa o índice (id_categoria, preco))
+     */
+    Pagina<Produto> listarVitrine(Long idCategoria, Long idVendedor, int pagina, int tamanho, OrdemVitrine ordem);
+
+    /** Ordenação da vitrine. Cada valor tem o seu SQL fixo: nada do cliente vai para o ORDER BY. */
+    enum OrdemVitrine { RECENTES, PRECO }
 }

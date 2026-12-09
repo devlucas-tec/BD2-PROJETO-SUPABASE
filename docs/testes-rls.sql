@@ -1,5 +1,6 @@
 -- ============================================================
 -- Issue #20: matriz de testes do RLS
+-- Issue #38: expectativas de pedido e item_pedido após 17_endurecer_pedido.sql
 --
 -- COMO EXECUTAR
 --   1. Aplique os scripts de src/main/sql e rode a carga (MainSeed) em um
@@ -54,7 +55,16 @@ SELECT (SELECT id FROM usuario WHERE email = 'admin@seed.exemplo.local') AS admi
          WHERE u.email = 'ana@seed.exemplo.local')   AS pedido_ana,
        (SELECT id_pedido FROM pedido p JOIN usuario u ON u.id = p.id_cliente
          WHERE u.email = 'bruno@seed.exemplo.local') AS pedido_bruno,
-       (SELECT id_produto FROM produto WHERE nome = 'Panela') AS produto_y;
+       (SELECT id_produto FROM produto WHERE nome = 'Panela') AS produto_y,
+       (SELECT min(p.id_produto) FROM produto p JOIN usuario u ON u.id = p.id_vendedor
+         WHERE u.email = 'loja.x@seed.exemplo.local') AS produto_x;
+
+-- Issue #41: uma imagem (só o metadado) no primeiro produto de cada vendedor.
+-- Tudo some no ROLLBACK do fim; nenhum arquivo é criado no object store.
+INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+SELECT p.id_produto, 'produtos/' || p.id_produto || '/matriz.png', 'image/png', 100
+  FROM produto p
+ WHERE p.id_produto IN (SELECT min(id_produto) FROM produto GROUP BY id_vendedor);
 
 SELECT set_config('app.usuario_role', '', true);
 
@@ -73,11 +83,12 @@ WITH esperado (tabela, coluna,
     ('carrinho',      'id_cliente',     '0','0','0',  '1','1','1',  '0','0','0',  '3','0','0'),
     ('item_carrinho', 'quantidade',     '0','0','0',  '1','1','1',  '0','0','0',  '2','0','0'),
     ('pedido',        'status',         '0','0','0',  '1','1','0',  '2','0','0',  '3','3','3'),
-    ('item_pedido',   'quantidade',     '0','0','0',  '2','2','2',  '2','0','0',  '4','4','4'),
+    ('item_pedido',   'quantidade',     '0','0','0',  '2','0','0',  '2','0','0',  '4','4','4'),
     ('endereco',      'rua',            '0','0','0',  '1','1','1',  '0','0','0',  '3','3','3'),
     ('pagamento',     'status',         '0','0','0',  '1','0','0',  '0','0','0',  '3','3','3'),
     ('entrega',       'status_entrega', '0','0','0',  '1','0','0',  '2','2','0',  '3','3','3'),
-    ('devolucao',     'status',         '0','0','0',  '1','0','0',  '2','2','0',  '2','2','2')
+    ('devolucao',     'status',         '0','0','0',  '1','0','0',  '2','2','0',  '2','2','2'),
+    ('produto_imagem','content_type',   '2','0','0',  '2','0','0',  '2','0','1',  '2','2','2')
 ),
 casos AS (
     SELECT e.tabela, p.papel, p.id, p.role, o.operacao, o.esperado,
@@ -154,7 +165,52 @@ WITH casos (caso, esperado, id, role, comando) AS (
             format($q$UPDATE pagamento SET status = 'APROVADO' WHERE id_pedido = %s$q$, pedido_bruno)),
         ('Anonimo le pedidos', '0', NULL, NULL, 'SELECT * FROM pedido'),
         ('Anonimo cria categoria', 'NEGADO', NULL, NULL,
-            $q$INSERT INTO categoria (nome) VALUES ('x')$q$)
+            $q$INSERT INTO categoria (nome) VALUES ('x')$q$),
+        -- Issue #38: pedido fechado não pode ser reescrito pelo cliente
+        ('#38 Cliente altera valor_total do proprio pedido', 'NEGADO', ana::text, 'CLIENTE',
+            format('UPDATE pedido SET valor_total = 0 WHERE id_pedido = %s', pedido_ana)),
+        ('#38 Cliente troca o cupom do proprio pedido', 'NEGADO', ana::text, 'CLIENTE',
+            format('UPDATE pedido SET id_cupom = NULL WHERE id_pedido = %s', pedido_ana)),
+        ('#38 Cliente confirma o proprio pedido', 'NEGADO', ana::text, 'CLIENTE',
+            format($q$UPDATE pedido SET status = 'CONFIRMADO' WHERE id_pedido = %s$q$, pedido_ana)),
+        ('#38 Cliente cancela o proprio pedido', '1', ana::text, 'CLIENTE',
+            format($q$UPDATE pedido SET status = 'CANCELADO' WHERE id_pedido = %s$q$, pedido_ana)),
+        ('#38 Cliente altera preco de item do proprio pedido', '0', ana::text, 'CLIENTE',
+            format('UPDATE item_pedido SET preco_unitario = 0.01 WHERE id_pedido = %s', pedido_ana)),
+        ('#38 Cliente altera quantidade de item do proprio pedido', '0', ana::text, 'CLIENTE',
+            format('UPDATE item_pedido SET quantidade = 99 WHERE id_pedido = %s', pedido_ana)),
+        ('#38 Cliente apaga item do proprio pedido', '0', ana::text, 'CLIENTE',
+            format('DELETE FROM item_pedido WHERE id_pedido = %s', pedido_ana)),
+        ('#38 Cliente insere item em pedido ja fechado', 'NEGADO', ana::text, 'CLIENTE',
+            format($q$INSERT INTO item_pedido (id_pedido, id_produto, quantidade, preco_unitario)
+                      SELECT %s, id_produto, 1, preco FROM produto WHERE id_produto = %s$q$, pedido_ana, produto_y)),
+        ('#38 Admin corrige valor_total de pedido', '1', admin::text, 'ADMIN',
+            format('UPDATE pedido SET valor_total = valor_total WHERE id_pedido = %s', pedido_ana)),
+        ('#38 Anonimo cria usuario ADMIN', 'NEGADO', NULL, NULL,
+            $q$INSERT INTO usuario (nome, email, senha_hash, role) VALUES ('x', 'x@x.local', 'x', 'ADMIN')$q$),
+        ('#38 Anonimo cria usuario CLIENTE', '1', NULL, NULL,
+            $q$INSERT INTO usuario (nome, email, senha_hash, role) VALUES ('x', 'x@x.local', 'x', 'CLIENTE')$q$),
+        -- Issue #41: metadados de imagem seguem o dono do produto
+        ('#41 Vendedor X anexa imagem ao proprio produto', '1', loja_x::text, 'VENDEDOR',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_x, produto_x)),
+        ('#41 Vendedor X anexa imagem a produto do vendedor Y', 'NEGADO', loja_x::text, 'VENDEDOR',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_y, produto_y)),
+        ('#41 Vendedor X apaga imagem de produto do vendedor Y', '0', loja_x::text, 'VENDEDOR',
+            format('DELETE FROM produto_imagem WHERE id_produto = %s', produto_y)),
+        ('#41 Cliente anexa imagem', 'NEGADO', ana::text, 'CLIENTE',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_x, produto_x)),
+        ('#41 Anonimo anexa imagem', 'NEGADO', NULL, NULL,
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_x, produto_x)),
+        ('#41 Chave fora da pasta do produto', 'ERRO 23514', admin::text, 'ADMIN',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_x, produto_y)),
+        ('#41 Tipo de arquivo nao permitido', 'ERRO 23514', admin::text, 'ADMIN',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.gif', 'image/gif', 10)$q$, produto_x, produto_x))
     ) AS c (caso, esperado, id, role, comando)
 )
 SELECT caso, esperado,
