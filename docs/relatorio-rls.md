@@ -2,19 +2,30 @@
 
 Resultado da matriz de `docs/testes-rls.sql` sobre a carga de `SeedService`: **243 de 243 casos conforme o esperado, sem vazamento entre usuários**, depois do endurecimento de pedidos da issue #38 (`17_endurecer_pedido.sql`) e com a tabela `produto_imagem` da issue #41 (`20_produto_imagem.sql`).
 
+O resultado é o mesmo **no Supabase**, conectado como `app_ecommerce` pelo pooler na porta `6543`, e no PostgreSQL local.
+
 Os casos obrigatórios também foram repetidos **por HTTP, com JWT real de cada papel**, pela coleção `docs/postman/marketplace-bd2.postman_collection.json` (ver a seção "Testes por HTTP").
 
 ## Ambiente
 
-| Item | Valor |
+| Item | Supabase (09/12/2026) | Local |
+| :--- | :--- | :--- |
+| Banco | PostgreSQL 17.6, região `sa-east-1` | PostgreSQL 16 |
+| Scripts | `01` a `10` já aplicados; `11` a `20` aplicados em 09/12/2026, sem erro | Todos os de `src/main/sql` |
+| Tabelas | 17, todas com `ENABLE` e `FORCE ROW LEVEL SECURITY`; 68 policies | Idem |
+| Conexão | `app_ecommerce` pelo pooler (Supavisor), porta `6543` | `app_ecommerce` direto |
+| Role | `rolbypassrls = false`, `rolsuper = false` | Idem |
+| Dados | Carga de `MainSeed`: 1 admin, 3 clientes, 2 vendedores, 6 produtos, 3 pedidos cruzados | Idem |
+
+## Resultados no Supabase
+
+| Verificação | Resultado |
 | :--- | :--- |
-| Banco | PostgreSQL 16 local, com todos os scripts de `src/main/sql` |
-| Conexão | `app_ecommerce` (`rolbypassrls = false`, `rolsuper = false`), pelo pool HikariCP da aplicação nos testes automatizados |
-| Dados | Carga de `MainSeed`: 1 admin, 3 clientes, 2 vendedores, 6 produtos, 3 pedidos cruzados |
+| Matriz `docs/testes-rls.sql` como `app_ecommerce` na porta `6543` | 243 de 243 casos conforme o esperado. Nenhum erro `22P02` pelo pooler. |
+| Pasta **1. RLS por HTTP** da coleção, com a API apontando para o Supabase | 19 de 19 requisições conforme o esperado |
+| `mvn test` contra o Supabase e o Redis em nuvem | 114 testes, nenhuma falha. Os 6 de `ImagemIntegrationTest` foram pulados porque os buckets ainda não existem (issue #41). |
 
-### Ainda falta comprovar
-
-- **Execução no Supabase:** estes resultados vêm do PostgreSQL local. Repita o procedimento abaixo no Supabase depois de aplicar os scripts a partir do `12` (até o `20`), conectado como `app_ecommerce` pela porta `6543` (pooler), e registre aqui o resultado. Esse passo depende das credenciais do projeto no Supabase e precisa ser feito por quem as tem.
+Antes da carga, o banco do Supabase tinha restos dos testes manuais dos scripts `08` e `10`: 2 usuários, 1 categoria, 1 vendedor, 1 produto e 2 carrinhos com itens. Eles foram apagados, porque a matriz conta linhas e supõe um banco só com a carga.
 
 ## Como reproduzir
 
