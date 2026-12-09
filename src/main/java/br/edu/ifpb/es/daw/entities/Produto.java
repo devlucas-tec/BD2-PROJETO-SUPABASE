@@ -24,6 +24,9 @@ public class Produto {
 
     private LocalDateTime dataAtualizacao;
 
+    /** Versão para o bloqueio otimista (issue #39): sobe 1 a cada escrita. */
+    private Long versao;
+
     /**
      * Categoria dona do produto, materializada pelo RowMapper (issue #8).
      *
@@ -146,6 +149,14 @@ public class Produto {
 
     public void setDataCadastro(LocalDateTime dataCadastro) {
         this.dataCadastro = dataCadastro;
+    }
+
+    public Long getVersao() {
+        return versao;
+    }
+
+    public void setVersao(Long versao) {
+        this.versao = versao;
     }
 
     public LocalDateTime getDataAtualizacao() {

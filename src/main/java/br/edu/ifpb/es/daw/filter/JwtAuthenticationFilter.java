@@ -1,52 +1,104 @@
 package br.edu.ifpb.es.daw.filter;
 
 import br.edu.ifpb.es.daw.context.TenantContext;
+import br.edu.ifpb.es.daw.security.JwtService;
+import br.edu.ifpb.es.daw.security.TokenInvalidoException;
+import jakarta.servlet.Filter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.function.Supplier;
 
 /**
- * Filtro de autenticação adaptado para arquitetura sem web server.
+ * Filtro de autenticação HTTP (issue #37).
  *
- * Em uma arquitetura web tradicional, este seria um Servlet Filter
- * que intercepta cada requisição HTTP, extrai o JWT do header
- * Authorization, valida o token e preenche o TenantContext.
+ * FLUXO DE UMA REQUISIÇÃO:
+ * 1. Lê o cabeçalho "Authorization: Bearer &lt;token&gt;"
+ * 2. Valida assinatura e expiração e extrai o id (sub) e o papel (role)
+ * 3. Preenche o TenantContext
+ * 4. Segue a cadeia: os DAOs abrem a transação e o TransactionalDataAccess
+ *    aplica set_config, e o RLS passa a valer
+ * 5. Limpa o TenantContext no finally, sempre, inclusive quando há erro
  *
- * Como o projeto atual não possui camada HTTP, este filtro é
- * invocado programaticamente: o chamador fornece a identidade
- * já extraída (usuarioId + role) e a ação a executar.
+ * SEM TOKEN: a requisição segue como anônima (TenantContext vazio).
+ * TOKEN INVÁLIDO, ADULTERADO OU EXPIRADO: 401, sem chegar ao controller.
  *
- * FLUXO:
- * 1. Set TenantContext com usuarioId e role
- * 2. Executar a ação (DAOs leem o contexto via TransactionalDataAccess)
- * 3. Limpar TenantContext no finally (sempre, mesmo com erro)
+ * O papel vem SOMENTE do token. Nenhum endpoint lê papel ou id de usuário do
+ * corpo da requisição para decidir acesso.
  *
- * REQUISIÇÕES ANÔNIMAS:
- * Usar executeAnonymous(). O TenantContext permanece null.
- * O TransactionalDataAccess detecta null e NÃO executa set_config.
- *
- * Isso NÃO garante que o Postgres veja NULL: sob o pooler o backend pode
- * ter sido usado antes por uma requisição autenticada, e o GUC é herdado
- * como string vazia. As policies tratam esse caso com
+ * REQUISIÇÕES ANÔNIMAS E O POOLER:
+ * Contexto vazio NÃO garante que o Postgres veja NULL: sob o pooler o
+ * backend pode ter sido usado antes por uma requisição autenticada, e o GUC
+ * é herdado como string vazia. As policies tratam esse caso com
  * NULLIF(current_setting(...), '') antes do cast.
  *
- * TODO (issue futura): Adicionar método que aceita token JWT string,
- * valida e extrai usuarioId + role automaticamente:
- *   public static <T> T executeWithToken(String jwtToken, Supplier<T> action) {
- *       JwtClaims claims = validateAndExtract(jwtToken);
- *       return executeAuthenticated(claims.usuarioId(), claims.role(), action);
- *   }
+ * Os métodos estáticos executeAuthenticated/executeAnonymous continuam
+ * disponíveis para os usos fora do HTTP (carga inicial, testes e classes
+ * main), com a mesma garantia de limpeza no finally.
  */
-public class JwtAuthenticationFilter {
+public class JwtAuthenticationFilter implements Filter {
 
-    private JwtAuthenticationFilter() {
-        // Não instanciável
+    private static final String PREFIXO_BEARER = "Bearer ";
+
+    private final JwtService jwtService;
+
+    public JwtAuthenticationFilter(JwtService jwtService) {
+        this.jwtService = jwtService;
+    }
+
+    @Override
+    public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
+            throws IOException, ServletException {
+        HttpServletRequest http = (HttpServletRequest) request;
+        HttpServletResponse resposta = (HttpServletResponse) response;
+        String autorizacao = http.getHeader("Authorization");
+
+        try {
+            if (autorizacao == null || autorizacao.isBlank()) {
+                TenantContext.clear();
+                chain.doFilter(request, response);
+                return;
+            }
+            if (!autorizacao.startsWith(PREFIXO_BEARER)) {
+                responderNaoAutenticado(http, resposta, "Use o esquema Bearer no cabeçalho Authorization");
+                return;
+            }
+            JwtService.Identidade identidade;
+            try {
+                identidade = jwtService.validar(autorizacao.substring(PREFIXO_BEARER.length()).trim());
+            } catch (TokenInvalidoException e) {
+                responderNaoAutenticado(http, resposta, "Token inválido ou expirado");
+                return;
+            }
+            TenantContext.set(identidade.usuarioId(), identidade.role());
+            chain.doFilter(request, response);
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private static void responderNaoAutenticado(HttpServletRequest request, HttpServletResponse response,
+                                                String detalhe) throws IOException {
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setHeader("WWW-Authenticate", "Bearer error=\"invalid_token\"");
+        response.setContentType("application/problem+json");
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        String corpo = "{\"type\":\"about:blank\",\"title\":\"Não autenticado\",\"status\":401,"
+                + "\"detail\":\"" + detalhe + "\",\"instance\":\"" + request.getRequestURI().replace("\"", "") + "\"}";
+        response.getWriter().write(corpo);
     }
 
     /**
-     * Executa uma ação dentro de um contexto autenticado.
+     * Executa uma ação dentro de um contexto autenticado, fora do HTTP.
      *
      * @param usuarioId ID do usuário extraído do JWT
-     * @param role      papel do usuário (ex.: "cliente", "vendedor", "admin")
+     * @param role      papel do usuário ("ADMIN", "CLIENTE" ou "VENDEDOR")
      * @param action    a lógica de negócio a executar
      * @param <T>       tipo de retorno
      * @return o resultado da ação
