@@ -1,14 +1,26 @@
 {
   "info": {
     "name": "Marketplace BD2 - JDBC + RLS",
-    "description": "Casos obrigatórios de RLS por HTTP com JWT real (issues #20 e #38) e roteiro de demonstração da entrega final (issue #43).\n\nPré-requisitos: scripts de src/main/sql aplicados, carga inicial (MainSeed) e API no ar. Ajuste a variável baseUrl. As senhas são as de desenvolvimento da carga inicial, documentadas no README: nenhuma credencial real fica nesta coleção.\n\nRode a pasta '1. RLS por HTTP' em ordem: cada login guarda o token na variável da coleção.",
+    "description": "Casos obrigatórios de RLS por HTTP com JWT real (issues #20 e #38) e roteiro de demonstração da entrega final (issue #43).\n\nPré-requisitos: scripts de src/main/sql aplicados, carga inicial (MainSeed) e API no ar. Ajuste a variável baseUrl. As senhas são as de desenvolvimento da carga inicial, documentadas no README: nenhuma credencial real fica nesta coleção.\n\nRode cada pasta em ordem: cada login guarda o token na variável da coleção.\n- 1. RLS por HTTP: casos obrigatórios de isolamento.\n- 2. Roteiro de demonstração: RLS, bloqueio otimista, cache, imagem por URL assinada e vitrine.\n- 3. Banco fora do ar (manual): rode com o banco inacessível.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8080" },
-    { "key": "senhaCliente", "value": "Cliente@Seed123" },
-    { "key": "senhaVendedor", "value": "Vendedor@Seed123" },
-    { "key": "senhaAdmin", "value": "Admin@Seed123" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "senhaCliente",
+      "value": "Cliente@Seed123"
+    },
+    {
+      "key": "senhaVendedor",
+      "value": "Vendedor@Seed123"
+    },
+    {
+      "key": "senhaAdmin",
+      "value": "Admin@Seed123"
+    }
   ],
   "item": [
     {
@@ -16,172 +28,1074 @@
       "item": [
         {
           "name": "Login Ana (cliente A)",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200 e token', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().token).to.be.a('string'); });",
-            "pm.collectionVariables.set('tokenAna', pm.response.json().token);"
-          ] } }],
-          "request": { "method": "POST", "url": "{{baseUrl}}/auth/login",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"email\":\"ana@seed.exemplo.local\",\"senha\":\"{{senhaCliente}}\"}" } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 e token', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().token).to.be.a('string'); });",
+                  "pm.collectionVariables.set('tokenAna', pm.response.json().token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"ana@seed.exemplo.local\",\"senha\":\"{{senhaCliente}}\"}"
+            }
+          }
         },
         {
           "name": "Login Bruno (cliente B)",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));",
-            "pm.collectionVariables.set('tokenBruno', pm.response.json().token);"
-          ] } }],
-          "request": { "method": "POST", "url": "{{baseUrl}}/auth/login",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"email\":\"bruno@seed.exemplo.local\",\"senha\":\"{{senhaCliente}}\"}" } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenBruno', pm.response.json().token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"bruno@seed.exemplo.local\",\"senha\":\"{{senhaCliente}}\"}"
+            }
+          }
         },
         {
           "name": "Login Loja X (vendedor X)",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));",
-            "pm.collectionVariables.set('tokenLojaX', pm.response.json().token);"
-          ] } }],
-          "request": { "method": "POST", "url": "{{baseUrl}}/auth/login",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"email\":\"loja.x@seed.exemplo.local\",\"senha\":\"{{senhaVendedor}}\"}" } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenLojaX', pm.response.json().token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"loja.x@seed.exemplo.local\",\"senha\":\"{{senhaVendedor}}\"}"
+            }
+          }
         },
         {
           "name": "Login Loja Y (vendedor Y)",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));",
-            "pm.collectionVariables.set('idLojaY', pm.response.json().usuarioId);"
-          ] } }],
-          "request": { "method": "POST", "url": "{{baseUrl}}/auth/login",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"email\":\"loja.y@seed.exemplo.local\",\"senha\":\"{{senhaVendedor}}\"}" } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('idLojaY', pm.response.json().usuarioId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"loja.y@seed.exemplo.local\",\"senha\":\"{{senhaVendedor}}\"}"
+            }
+          }
         },
         {
           "name": "Login Admin",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));",
-            "pm.collectionVariables.set('tokenAdmin', pm.response.json().token);"
-          ] } }],
-          "request": { "method": "POST", "url": "{{baseUrl}}/auth/login",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"email\":\"admin@seed.exemplo.local\",\"senha\":\"{{senhaAdmin}}\"}" } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenAdmin', pm.response.json().token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"admin@seed.exemplo.local\",\"senha\":\"{{senhaAdmin}}\"}"
+            }
+          }
         },
         {
           "name": "Senha errada devolve 401",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('401 com mensagem genérica', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().detail).to.eql('E-mail ou senha inválidos'); });"
-          ] } }],
-          "request": { "method": "POST", "url": "{{baseUrl}}/auth/login",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"email\":\"ana@seed.exemplo.local\",\"senha\":\"senha-errada\"}" } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('401 com mensagem genérica', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().detail).to.eql('E-mail ou senha inválidos'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"ana@seed.exemplo.local\",\"senha\":\"senha-errada\"}"
+            }
+          }
         },
         {
           "name": "Ana lista os próprios pedidos",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200 e só pedidos da Ana', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().length).to.be.above(0); });",
-            "pm.collectionVariables.set('pedidoAna', pm.response.json()[0].id);"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/pedidos",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenAna}}" }] }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 e só pedidos da Ana', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().length).to.be.above(0); });",
+                  "pm.collectionVariables.set('pedidoAna', pm.response.json()[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ]
+          }
         },
         {
           "name": "Bruno lista os próprios pedidos",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));",
-            "pm.collectionVariables.set('pedidoBruno', pm.response.json()[0].id);"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/pedidos",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenBruno}}" }] }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('pedidoBruno', pm.response.json()[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenBruno}}"
+              }
+            ]
+          }
         },
         {
           "name": "Cliente A lê pedido do cliente B: 404",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('RLS esconde o pedido de outro cliente', () => pm.response.to.have.status(404));"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/pedidos/{{pedidoBruno}}",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenAna}}" }] }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('RLS esconde o pedido de outro cliente', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos/{{pedidoBruno}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ]
+          }
         },
         {
           "name": "Cliente A lê pagamento do cliente B: 404",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('RLS esconde o pagamento de outro cliente', () => pm.response.to.have.status(404));"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/pedidos/{{pedidoBruno}}/pagamento",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenAna}}" }] }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('RLS esconde o pagamento de outro cliente', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos/{{pedidoBruno}}/pagamento",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ]
+          }
         },
         {
           "name": "Cliente A lê endereços: só os dela",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('nenhum endereço de outro cliente', () => { pm.response.to.have.status(200); const ids = new Set(pm.response.json().map(e => e.idCliente)); pm.expect(ids.size).to.be.at.most(1); });"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/enderecos",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenAna}}" }] }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('nenhum endereço de outro cliente', () => { pm.response.to.have.status(200); const ids = new Set(pm.response.json().map(e => e.idCliente)); pm.expect(ids.size).to.be.at.most(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/enderecos",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ]
+          }
         },
         {
           "name": "Vendedor X vê o pedido com produto dele",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/pedidos/{{pedidoAna}}",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenLojaX}}" }] }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos/{{pedidoAna}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              }
+            ]
+          }
         },
         {
           "name": "Vendedor X lê pagamento do pedido: 404",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('vendedor não acessa pagamento', () => pm.response.to.have.status(404));"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/pedidos/{{pedidoAna}}/pagamento",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenLojaX}}" }] }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('vendedor não acessa pagamento', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos/{{pedidoAna}}/pagamento",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              }
+            ]
+          }
         },
         {
           "name": "Admin lê pagamento de qualquer pedido",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('acesso irrestrito do ADMIN', () => pm.response.to.have.status(200));",
-            "pm.collectionVariables.set('pagamentoBruno', pm.response.json().id);"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/pedidos/{{pedidoBruno}}/pagamento",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenAdmin}}" }] }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('acesso irrestrito do ADMIN', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('pagamentoBruno', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos/{{pedidoBruno}}/pagamento",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ]
+          }
         },
         {
           "name": "Cliente aprova pagamento: 403",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('só o ADMIN aprova pagamento', () => pm.response.to.have.status(403));"
-          ] } }],
-          "request": { "method": "PATCH", "url": "{{baseUrl}}/pagamentos/{{pagamentoBruno}}",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenBruno}}" }, { "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"status\":\"APROVADO\"}" } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('só o ADMIN aprova pagamento', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/pagamentos/{{pagamentoBruno}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenBruno}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"status\":\"APROVADO\"}"
+            }
+          }
         },
         {
           "name": "Produtos da Loja Y (vitrine pública)",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));",
-            "pm.collectionVariables.set('produtoY', pm.response.json().itens[0].id);",
-            "pm.collectionVariables.set('categoriaProdutoY', pm.response.json().itens[0].categoria.id);",
-            "pm.collectionVariables.set('versaoProdutoY', pm.response.json().itens[0].versao);"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/produtos?vendedor={{idLojaY}}" }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('produtoY', pm.response.json().itens[0].id);",
+                  "pm.collectionVariables.set('categoriaProdutoY', pm.response.json().itens[0].categoria.id);",
+                  "pm.collectionVariables.set('versaoProdutoY', pm.response.json().itens[0].versao);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/produtos?vendedor={{idLojaY}}"
+          }
         },
         {
           "name": "Vendedor X edita produto do vendedor Y: 403",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('RLS nega a escrita no produto de outro vendedor', () => pm.response.to.have.status(403));"
-          ] } }],
-          "request": { "method": "PUT", "url": "{{baseUrl}}/produtos/{{produtoY}}",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenLojaX}}" }, { "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"nome\":\"Invadido\",\"preco\":1.00,\"estoque\":1,\"idCategoria\":{{categoriaProdutoY}},\"versao\":{{versaoProdutoY}}}" } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('RLS nega a escrita no produto de outro vendedor', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/produtos/{{produtoY}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nome\":\"Invadido\",\"preco\":1.00,\"estoque\":1,\"idCategoria\":{{categoriaProdutoY}},\"versao\":{{versaoProdutoY}}}"
+            }
+          }
         },
         {
           "name": "Token adulterado: 401",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('401', () => pm.response.to.have.status(401));"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/pedidos",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tokenAna}}adulterado" }] }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}adulterado"
+              }
+            ]
+          }
         },
         {
           "name": "Anônimo lista pedidos: 401",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('401', () => pm.response.to.have.status(401));"
-          ] } }],
-          "request": { "method": "GET", "url": "{{baseUrl}}/pedidos" }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Roteiro de demonstração",
+      "description": "Roteiro da entrega final (issue #43), na ordem do README. Rode a pasta inteira, em ordem: cada passo guarda variáveis para o seguinte. O último passo apaga o produto de demonstração e a imagem dele no bucket.",
+      "item": [
+        {
+          "name": "Login Ana (cliente A)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenAna', pm.response.json().token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"ana@seed.exemplo.local\",\"senha\":\"{{senhaCliente}}\"}"
+            }
+          }
+        },
+        {
+          "name": "Login Bruno (cliente B)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenBruno', pm.response.json().token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"bruno@seed.exemplo.local\",\"senha\":\"{{senhaCliente}}\"}"
+            }
+          }
+        },
+        {
+          "name": "Login Loja X (vendedor X)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenLojaX', pm.response.json().token);",
+                  "pm.collectionVariables.set('idLojaX', pm.response.json().usuarioId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"loja.x@seed.exemplo.local\",\"senha\":\"{{senhaVendedor}}\"}"
+            }
+          }
+        },
+        {
+          "name": "Ana lista os próprios pedidos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('pedidoAna', pm.response.json()[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Bruno lista os próprios pedidos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('pedidoBruno', pm.response.json()[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenBruno}}"
+              }
+            ]
+          }
+        },
+        {
+          "name": "1. RLS: cliente A lê o pedido do cliente B: 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos/{{pedidoBruno}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ],
+            "description": "O RLS esconde a linha: para a cliente A o pedido do cliente B não existe."
+          }
+        },
+        {
+          "name": "1. RLS: vendedor lê pagamento do pedido: 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/pedidos/{{pedidoAna}}/pagamento",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              }
+            ],
+            "description": "A Loja X vê o pedido (tem produto nele), mas pagamento não é visível para vendedor."
+          }
+        },
+        {
+          "name": "Categorias",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('categoriaDemo', pm.response.json()[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/categorias",
+            "header": []
+          }
+        },
+        {
+          "name": "2. Bloqueio otimista: Loja X cadastra produto de demonstração",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('produtoDemo', pm.response.json().id);",
+                  "pm.collectionVariables.set('versaoDemo', pm.response.json().versao);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/produtos",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nome\":\"Produto de demonstração\",\"preco\":49.90,\"estoque\":10,\"idCategoria\":{{categoriaDemo}}}"
+            }
+          }
+        },
+        {
+          "name": "2. Bloqueio otimista: PUT com a versão lida: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/produtos/{{produtoDemo}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nome\":\"Demonstração (edição 1)\",\"preco\":59.90,\"estoque\":10,\"idCategoria\":{{categoriaDemo}},\"versao\":{{versaoDemo}}}"
+            },
+            "description": "Primeira edição com a versão lida no cadastro: grava e a versão sobe."
+          }
+        },
+        {
+          "name": "2. Bloqueio otimista: PUT com a mesma versão (já desatualizada): 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/produtos/{{produtoDemo}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nome\":\"Demonstração (edição 2)\",\"preco\":69.90,\"estoque\":10,\"idCategoria\":{{categoriaDemo}},\"versao\":{{versaoDemo}}}"
+            },
+            "description": "Segunda edição com a mesma versão: alguém gravou antes, a resposta é 409 com versaoInformada e versaoAtual, e nada é gravado."
+          }
+        },
+        {
+          "name": "3. Cache: primeira leitura (X-Cache: MISS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('X-Cache: MISS', () => pm.expect(pm.response.headers.get('X-Cache')).to.eql('MISS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/produtos/{{produtoDemo}}",
+            "header": [],
+            "description": "Depois do PUT a chave produto:{id} foi apagada: esta leitura vai ao banco e guarda no Redis."
+          }
+        },
+        {
+          "name": "3. Cache: segunda leitura (X-Cache: HIT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('X-Cache: HIT', () => pm.expect(pm.response.headers.get('X-Cache')).to.eql('HIT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/produtos/{{produtoDemo}}",
+            "header": [],
+            "description": "Agora vem do Redis. Para ver a API seguir sem o Redis: docker stop do Redis (ou REDIS_URL inacessível) e repita: 200 com X-Cache: MISS."
+          }
+        },
+        {
+          "name": "4. Imagem: pede a URL de envio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('chaveImagem', pm.response.json().chave);",
+                  "pm.collectionVariables.set('urlUpload', pm.response.json().url);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/produtos/{{produtoDemo}}/imagens/upload-url",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contentType\":\"image/png\",\"tamanhoBytes\":100}"
+            }
+          }
+        },
+        {
+          "name": "4. Imagem: envia direto para o object store (PUT na URL assinada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "url": "{{urlUpload}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/png"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "exemplo.png"
+              }
+            },
+            "description": "O arquivo não passa pela API. No Postman, selecione docs/postman/exemplo.png no corpo (binary) se ele não for encontrado."
+          }
+        },
+        {
+          "name": "4. Imagem: confirma o envio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('urlImagem', pm.response.json().url);",
+                  "pm.collectionVariables.set('urlImagemSemAssinatura', pm.response.json().url.split('?')[0]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/produtos/{{produtoDemo}}/imagens",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"chave\":\"{{chaveImagem}}\"}"
+            },
+            "description": "A API confere o arquivo no bucket (HeadObject e primeiros bytes) e grava só a chave. Neste momento o arquivo aparece no bucket, no painel do Storage."
+          }
+        },
+        {
+          "name": "4. Imagem: abre pela URL assinada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{urlImagem}}",
+            "header": []
+          }
+        },
+        {
+          "name": "4. Imagem: sem assinatura o bucket privado recusa",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{urlImagemSemAssinatura}}",
+            "header": []
+          }
+        },
+        {
+          "name": "5. Vitrine: consulta que fica guardada como reserva",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/produtos?ordem=preco",
+            "header": [],
+            "description": "Esta listagem fica no Redis (recente por 60 s, reserva por 24 h). Use a pasta 3 para derrubar o banco."
+          }
+        },
+        {
+          "name": "Limpeza: remove o produto de demonstração (e a imagem no bucket)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/produtos/{{produtoDemo}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLojaX}}"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Banco fora do ar (manual)",
+      "description": "Passo 5 do roteiro. Rode depois da pasta 2. Antes: espere 60 s (a cópia da vitrine deixa de ser recente) e torne o banco inacessível, por exemplo com docker pause no container local ou trocando DB_URL por um host inválido e reiniciando a API. Depois volte o banco: a vitrine se atualiza sozinha, sem reiniciar a API.",
+      "item": [
+        {
+          "name": "5. Vitrine com o banco fora: 200 e X-Data-Stale: true",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('X-Data-Stale: true', () => pm.expect(pm.response.headers.get('X-Data-Stale')).to.eql('true'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/produtos?ordem=preco",
+            "header": [],
+            "description": "Resposta da cópia reserva, com os cabeçalhos X-Data-Stale, Warning e Age."
+          }
+        },
+        {
+          "name": "5. Página nunca consultada com o banco fora: 503",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('503', () => pm.response.to.have.status(503));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/produtos?ordem=preco&page=999",
+            "header": [],
+            "description": "Sem cópia reserva a API não inventa uma lista vazia: responde 503."
+          }
+        },
+        {
+          "name": "5. Checkout com o banco fora: 503",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('503', () => pm.response.to.have.status(503));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/checkout",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "description": "O checkout é CP: sem banco ele falha, nunca usa dados do cache."
+          }
         }
       ]
     }

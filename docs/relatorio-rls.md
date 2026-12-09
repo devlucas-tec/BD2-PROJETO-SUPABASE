@@ -1,6 +1,6 @@
 # Relatório de testes de RLS
 
-Resultado da matriz de `docs/testes-rls.sql` sobre a carga de `SeedService`: **224 de 224 casos conforme o esperado, sem vazamento entre usuários**, depois do endurecimento de pedidos da issue #38 (`17_endurecer_pedido.sql`).
+Resultado da matriz de `docs/testes-rls.sql` sobre a carga de `SeedService`: **243 de 243 casos conforme o esperado, sem vazamento entre usuários**, depois do endurecimento de pedidos da issue #38 (`17_endurecer_pedido.sql`) e com a tabela `produto_imagem` da issue #41 (`20_produto_imagem.sql`).
 
 Os casos obrigatórios também foram repetidos **por HTTP, com JWT real de cada papel**, pela coleção `docs/postman/marketplace-bd2.postman_collection.json` (ver a seção "Testes por HTTP").
 
@@ -9,12 +9,12 @@ Os casos obrigatórios também foram repetidos **por HTTP, com JWT real de cada 
 | Item | Valor |
 | :--- | :--- |
 | Banco | PostgreSQL 16 local, com todos os scripts de `src/main/sql` |
-| Conexão | `app_ecommerce` (`rolbypassrls = false`, `rolsuper = false`) |
+| Conexão | `app_ecommerce` (`rolbypassrls = false`, `rolsuper = false`), pelo pool HikariCP da aplicação nos testes automatizados |
 | Dados | Carga de `MainSeed`: 1 admin, 3 clientes, 2 vendedores, 6 produtos, 3 pedidos cruzados |
 
 ### Ainda falta comprovar
 
-- **Execução no Supabase:** estes resultados vêm do PostgreSQL local. Repita o procedimento abaixo no Supabase depois de aplicar os scripts a partir do `12`, conectado como `app_ecommerce` pela porta `6543` (pooler), e registre aqui o resultado. Esse passo depende das credenciais do projeto no Supabase e precisa ser feito por quem as tem.
+- **Execução no Supabase:** estes resultados vêm do PostgreSQL local. Repita o procedimento abaixo no Supabase depois de aplicar os scripts a partir do `12` (até o `20`), conectado como `app_ecommerce` pela porta `6543` (pooler), e registre aqui o resultado. Esse passo depende das credenciais do projeto no Supabase e precisa ser feito por quem as tem.
 
 ## Como reproduzir
 
@@ -34,7 +34,7 @@ Os casos obrigatórios também foram repetidos **por HTTP, com JWT real de cada 
 
 ## Matriz por tabela e papel
 
-Cada célula mostra as linhas alcançadas por **`SELECT` / `UPDATE` / `DELETE`** sem filtro nos 192 casos desta matriz. `FK` significa que a policy permitiu, mas uma FK `RESTRICT` impediu a remoção.
+Cada célula mostra as linhas alcançadas por **`SELECT` / `UPDATE` / `DELETE`** sem filtro nos 204 casos desta matriz. `FK` significa que a policy permitiu, mas uma FK `RESTRICT` impediu a remoção.
 
 | Tabela | Anônimo | Cliente Ana | Vendedor Loja X | Admin |
 | :--- | :--- | :--- | :--- | :--- |
@@ -54,6 +54,9 @@ Cada célula mostra as linhas alcançadas por **`SELECT` / `UPDATE` / `DELETE`**
 | `pagamento` | 0/0/0 | 1/0/0 | 0/0/0 | 3/3/3 |
 | `entrega` | 0/0/0 | 1/0/0 | 2/2/0 | 3/3/3 |
 | `devolucao` | 0/0/0 | 1/0/0 | 2/2/0 | 2/2/2 |
+| `produto_imagem` | 2/0/0 | 2/0/0 | 2/0/1 | 2/2/2 |
+
+`produto_imagem` recebe, só dentro da transação da matriz, um metadado de imagem no primeiro produto de cada vendedor; nada vai para o object store.
 
 ## Casos obrigatórios
 
@@ -93,6 +96,13 @@ Cada célula mostra as linhas alcançadas por **`SELECT` / `UPDATE` / `DELETE`**
 | #38 Admin corrige `valor_total` de pedido | 1 | 1 |
 | #38 Anônimo cria usuário `ADMIN` | NEGADO | NEGADO |
 | #38 Anônimo cria usuário `CLIENTE` | 1 | 1 |
+| #41 Vendedor X anexa imagem ao próprio produto | 1 | 1 |
+| #41 Vendedor X anexa imagem a produto do vendedor Y | NEGADO | NEGADO |
+| #41 Vendedor X apaga imagem de produto do vendedor Y | 0 | 0 |
+| #41 Cliente anexa imagem | NEGADO | NEGADO |
+| #41 Anônimo anexa imagem | NEGADO | NEGADO |
+| #41 Chave fora da pasta do produto | ERRO 23514 | ERRO 23514 |
+| #41 Tipo de arquivo não permitido | ERRO 23514 | ERRO 23514 |
 
 ## Problemas encontrados pelos testes
 
@@ -125,5 +135,7 @@ A coleção `docs/postman/marketplace-bd2.postman_collection.json` faz login com
 | Vendedor X edita produto do vendedor Y | 403 | 403 |
 | Token adulterado | 401 | 401 |
 | Anônimo lista pedidos | 401 | 401 |
+
+A pasta **2. Roteiro de demonstração** repete os dois casos de leitura no roteiro da entrega final, ao lado do bloqueio otimista, do cache, das imagens e da vitrine.
 
 O `404` em vez de `403` na leitura é proposital: para quem não tem acesso, o RLS faz o dado não existir, e a API não revela que ele existe. Os mesmos casos rodam automaticamente em `ApiIntegrationTest`.
