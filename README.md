@@ -458,7 +458,7 @@ A coleção usa só as senhas de desenvolvimento da carga inicial; nenhuma crede
 - **Vitrine atrasada até 60 s mesmo com o banco no ar:** uma edição de produto aparece no detalhe na hora (a chave é apagada), mas a listagem pode levar até 60 s.
 - **Primeira requisição com o banco travado leva 2 s:** é o tempo limite do pool antes de servir a reserva.
 - **Arquivo órfão no bucket:** se o bucket falhar depois que o produto foi apagado do banco, os arquivos ficam lá e o erro vai para o log. Não há uma rotina de limpeza periódica.
-- **URL de envio:** a assinatura cobre o tipo, mas não o tamanho. Um arquivo maior que o pedido chega ao bucket, e a confirmação o rejeita e apaga.
+- **URL de envio:** a assinatura cobre o tipo, mas não o tamanho. No Supabase, os buckets têm limite de 5 MB e recusam um arquivo maior com 413. Num bucket sem limite (o MinIO local), o arquivo chega e a confirmação o rejeita e apaga.
 - **Recriar o banco não limpa o Redis nem o bucket:** as sequências recomeçam, e o cadastro de produto apaga a chave do próprio id por precaução. Em ambiente de desenvolvimento, limpe o Redis ao recriar o banco.
 - **Medições locais:** banco, Redis e API estavam na mesma máquina. No Supabase a latência de rede aumenta os tempos e, em geral, o ganho do pool e do cache.
 
