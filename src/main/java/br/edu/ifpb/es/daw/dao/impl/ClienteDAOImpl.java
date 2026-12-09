@@ -28,10 +28,18 @@ public class ClienteDAOImpl extends AbstractDAOImpl<Cliente> implements ClienteD
         return c;
     };
 
+    /**
+     * O id vem da sequence antes do INSERT, sem RETURNING: o cadastro é público
+     * (POST /clientes e POST /vendedores, issue #37) e roda sem contexto RLS.
+     * Um RETURNING obrigaria a nova linha a passar também pela policy de SELECT
+     * de usuario, que só libera o próprio usuário ou o ADMIN, e o cadastro
+     * anônimo seria recusado.
+     */
+    private static final String PROXIMO_ID_SQL = "SELECT nextval('seq_usuario_id')";
+
     private static final String INSERT_USUARIO_SQL = """
-            INSERT INTO usuario (nome, email, senha_hash, role, ativo, data_cadastro, data_atualizacao, dtype)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            RETURNING id
+            INSERT INTO usuario (id, nome, email, senha_hash, role, ativo, data_cadastro, data_atualizacao, dtype)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
 
     private static final String INSERT_CLIENTE_SQL = "INSERT INTO cliente (id, telefone) VALUES (?, ?)";
@@ -68,21 +76,23 @@ public class ClienteDAOImpl extends AbstractDAOImpl<Cliente> implements ClienteD
         cliente.setDtype("CLIENTE");
 
         TransactionalDataAccess.executeInTransactionVoid(conn -> {
-            try (PreparedStatement stmt = conn.prepareStatement(INSERT_USUARIO_SQL)) {
-                stmt.setString(1, cliente.getNome());
-                stmt.setString(2, cliente.getEmail());
-                stmt.setString(3, cliente.getSenhaHash());
-                stmt.setString(4, cliente.getRole());
-                stmt.setBoolean(5, cliente.isAtivo());
-                stmt.setTimestamp(6, Timestamp.valueOf(cliente.getDataCadastro()));
-                stmt.setTimestamp(7, Timestamp.valueOf(cliente.getDataAtualizacao()));
-                stmt.setString(8, cliente.getDtype());
+            try (PreparedStatement stmt = conn.prepareStatement(PROXIMO_ID_SQL);
+                 ResultSet rs = stmt.executeQuery()) {
+                rs.next();
+                cliente.setId(rs.getLong(1));
+            }
 
-                try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) {
-                        cliente.setId(rs.getLong("id"));
-                    }
-                }
+            try (PreparedStatement stmt = conn.prepareStatement(INSERT_USUARIO_SQL)) {
+                stmt.setLong(1, cliente.getId());
+                stmt.setString(2, cliente.getNome());
+                stmt.setString(3, cliente.getEmail());
+                stmt.setString(4, cliente.getSenhaHash());
+                stmt.setString(5, cliente.getRole());
+                stmt.setBoolean(6, cliente.isAtivo());
+                stmt.setTimestamp(7, Timestamp.valueOf(cliente.getDataCadastro()));
+                stmt.setTimestamp(8, Timestamp.valueOf(cliente.getDataAtualizacao()));
+                stmt.setString(9, cliente.getDtype());
+                stmt.executeUpdate();
             }
 
             try (PreparedStatement stmt = conn.prepareStatement(INSERT_CLIENTE_SQL)) {

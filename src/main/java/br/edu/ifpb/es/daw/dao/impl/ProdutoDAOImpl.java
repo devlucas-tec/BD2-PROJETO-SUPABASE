@@ -1,5 +1,6 @@
 package br.edu.ifpb.es.daw.dao.impl;
 
+import br.edu.ifpb.es.daw.dao.Pagina;
 import br.edu.ifpb.es.daw.dao.ProdutoDAO;
 import br.edu.ifpb.es.daw.dao.RowMapper;
 import br.edu.ifpb.es.daw.dao.TransactionalDataAccess;
@@ -145,6 +146,26 @@ public class ProdutoDAOImpl extends AbstractDAOImpl<Produto> implements ProdutoD
             WHERE id_produto = ?
             """;
 
+    /**
+     * Vitrine paginada. count(*) OVER () devolve o total que atende ao filtro
+     * na mesma ida ao banco. Os filtros opcionais usam "? IS NULL OR": um
+     * único SQL preparado atende a todas as combinações.
+     */
+    private static final String VITRINE_SQL = """
+            SELECT p.id_produto, p.nome, p.descricao, p.estoque, p.preco,
+                   p.id_vendedor, p.id_categoria, p.data_cadastro, p.data_atualizacao,
+                   c.id        AS categoria_id,
+                   c.nome      AS categoria_nome,
+                   c.descricao AS categoria_descricao,
+                   count(*) OVER () AS total
+            FROM produto p
+            JOIN categoria c ON c.id = p.id_categoria
+            WHERE (CAST(? AS BIGINT) IS NULL OR p.id_categoria = ?)
+              AND (CAST(? AS BIGINT) IS NULL OR p.id_vendedor = ?)
+            ORDER BY p.id_produto
+            LIMIT ? OFFSET ?
+            """;
+
     private static final String DELETE_SQL = "DELETE FROM produto WHERE id_produto = ?";
     private static final String DELETE_ALL_SQL = "DELETE FROM produto";
 
@@ -244,6 +265,57 @@ public class ProdutoDAOImpl extends AbstractDAOImpl<Produto> implements ProdutoD
                 stmt.setLong(8, produto.getId());
                 stmt.executeUpdate();
             }
+        });
+    }
+
+    @Override
+    public boolean atualizar(Produto produto) {
+        produto.onUpdate();
+        return TransactionalDataAccess.executeInTransaction(conn -> {
+            try (PreparedStatement stmt = conn.prepareStatement(UPDATE_SQL)) {
+                stmt.setString(1, produto.getNome());
+                stmt.setString(2, produto.getDescricao());
+                stmt.setInt(3, produto.getEstoque() != null ? produto.getEstoque() : 0);
+                stmt.setBigDecimal(4, produto.getPreco());
+                stmt.setLong(5, produto.getIdVendedor());
+                stmt.setLong(6, produto.getIdCategoria());
+                stmt.setTimestamp(7, Timestamp.valueOf(produto.getDataAtualizacao()));
+                stmt.setLong(8, produto.getId());
+                return stmt.executeUpdate() > 0;
+            }
+        });
+    }
+
+    @Override
+    public boolean remover(Long idProduto) {
+        return TransactionalDataAccess.executeInTransaction(conn -> {
+            try (PreparedStatement stmt = conn.prepareStatement(DELETE_SQL)) {
+                stmt.setLong(1, idProduto);
+                return stmt.executeUpdate() > 0;
+            }
+        });
+    }
+
+    @Override
+    public Pagina<Produto> listarVitrine(Long idCategoria, Long idVendedor, int pagina, int tamanho) {
+        return TransactionalDataAccess.executeInTransaction(conn -> {
+            List<Produto> produtos = new ArrayList<>();
+            long total = 0;
+            try (PreparedStatement stmt = conn.prepareStatement(VITRINE_SQL)) {
+                stmt.setObject(1, idCategoria, java.sql.Types.BIGINT);
+                stmt.setObject(2, idCategoria, java.sql.Types.BIGINT);
+                stmt.setObject(3, idVendedor, java.sql.Types.BIGINT);
+                stmt.setObject(4, idVendedor, java.sql.Types.BIGINT);
+                stmt.setInt(5, tamanho);
+                stmt.setLong(6, (long) pagina * tamanho);
+                try (ResultSet rs = stmt.executeQuery()) {
+                    while (rs.next()) {
+                        total = rs.getLong("total");
+                        produtos.add(PRODUTO_MAPPER.mapRow(rs));
+                    }
+                }
+            }
+            return new Pagina<>(produtos, pagina, tamanho, total);
         });
     }
 

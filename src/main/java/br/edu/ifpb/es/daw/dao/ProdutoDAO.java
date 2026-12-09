@@ -57,4 +57,30 @@ public interface ProdutoDAO extends DAO<Produto> {
      * @return o mesmo produto, com o vendedor materializado quando permitido
      */
     Produto carregarVendedor(Produto produto);
+
+    /**
+     * Atualiza nome, descrição, estoque, preço e categoria do produto.
+     *
+     * @return true se a linha foi alterada; false se o produto não existe
+     *         ou se o RLS negou a escrita ao contexto atual
+     */
+    boolean atualizar(Produto produto);
+
+    /**
+     * Remove o produto.
+     *
+     * @return true se a linha foi removida; false se o produto não existe
+     *         ou se o RLS negou a remoção ao contexto atual
+     */
+    boolean remover(Long idProduto);
+
+    /**
+     * Vitrine paginada, ordenada por id, com filtros opcionais.
+     *
+     * @param idCategoria filtra pela categoria (null = todas)
+     * @param idVendedor  filtra pelo vendedor (null = todos)
+     * @param pagina      página a partir de 0
+     * @param tamanho     linhas por página
+     */
+    Pagina<Produto> listarVitrine(Long idCategoria, Long idVendedor, int pagina, int tamanho);
 }
