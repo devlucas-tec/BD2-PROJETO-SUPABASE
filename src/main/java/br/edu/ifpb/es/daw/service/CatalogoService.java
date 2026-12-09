@@ -4,6 +4,8 @@ import br.edu.ifpb.es.daw.api.dto.CatalogoDTOs.CategoriaResponse;
 import br.edu.ifpb.es.daw.api.dto.CatalogoDTOs.ProdutoCriacaoRequest;
 import br.edu.ifpb.es.daw.api.dto.CatalogoDTOs.ProdutoEdicaoRequest;
 import br.edu.ifpb.es.daw.api.dto.CatalogoDTOs.ProdutoResponse;
+import br.edu.ifpb.es.daw.cache.ProdutoCache;
+import br.edu.ifpb.es.daw.cache.VitrineCache;
 import br.edu.ifpb.es.daw.context.TenantContext;
 import br.edu.ifpb.es.daw.dao.CategoriaDAO;
 import br.edu.ifpb.es.daw.dao.Pagina;
@@ -13,11 +15,18 @@ import br.edu.ifpb.es.daw.dao.impl.ProdutoDAOImpl;
 import br.edu.ifpb.es.daw.entities.Produto;
 import br.edu.ifpb.es.daw.security.Sessao;
 import br.edu.ifpb.es.daw.service.excecao.AcessoNegadoException;
+import br.edu.ifpb.es.daw.service.excecao.ApiException;
 import br.edu.ifpb.es.daw.service.excecao.NaoEncontradoException;
 import br.edu.ifpb.es.daw.service.excecao.RequisicaoInvalidaException;
+import br.edu.ifpb.es.daw.service.excecao.ServicoIndisponivelException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Catálogo: categorias e produtos (issue #37).
@@ -25,6 +34,10 @@ import java.util.List;
  * A leitura é pública (produto_select e categoria_select liberam todos). A
  * escrita fica com o vendedor dono ou o ADMIN, e quem decide é o RLS: o
  * serviço só traduz o "0 linhas" do banco para 403.
+ *
+ * Leituras com cache (issues #40 e #42):
+ * - detalhe: cache-aside em produto:{id}, invalidado depois de cada escrita;
+ * - vitrine: cópia recente por 60 s e reserva por 24 h, servida se o banco falhar.
  */
 @Service
 public class CatalogoService {
@@ -32,23 +45,39 @@ public class CatalogoService {
     public static final int TAMANHO_PADRAO = 20;
     public static final int TAMANHO_MAXIMO = 50;
 
+    private static final Logger LOG = LoggerFactory.getLogger(CatalogoService.class);
+
     private final ProdutoDAO produtoDAO;
     private final CategoriaDAO categoriaDAO;
+    private final ProdutoCache produtoCache;
+    private final VitrineCache vitrineCache;
 
-    public CatalogoService() {
-        this(new ProdutoDAOImpl(), new CategoriaDAOImpl());
+    @Autowired
+    public CatalogoService(ProdutoCache produtoCache, VitrineCache vitrineCache) {
+        this(new ProdutoDAOImpl(), new CategoriaDAOImpl(), produtoCache, vitrineCache);
     }
 
-    CatalogoService(ProdutoDAO produtoDAO, CategoriaDAO categoriaDAO) {
+    CatalogoService(ProdutoDAO produtoDAO, CategoriaDAO categoriaDAO,
+                    ProdutoCache produtoCache, VitrineCache vitrineCache) {
         this.produtoDAO = produtoDAO;
         this.categoriaDAO = categoriaDAO;
+        this.produtoCache = produtoCache;
+        this.vitrineCache = vitrineCache;
     }
 
     public List<CategoriaResponse> listarCategorias() {
         return categoriaDAO.findAll().stream().map(CategoriaResponse::de).toList();
     }
 
-    public Pagina<ProdutoResponse> listarProdutos(Long idCategoria, Long idVendedor, int pagina, int tamanho) {
+    /**
+     * Vitrine (issue #42), a parte AP da aplicação:
+     * 1. cópia com menos de 60 s no cache: devolve sem ir ao banco;
+     * 2. senão consulta o banco (tempos limite de 2 s) e renova a cópia;
+     * 3. se o banco falhar: devolve a cópia reserva (até 24 h), marcada como
+     *    desatualizada; sem cópia, 503, nunca uma lista vazia que pareça verdadeira.
+     */
+    public Consulta<Pagina<ProdutoResponse>> listarProdutos(Long idCategoria, Long idVendedor, int pagina,
+                                                           int tamanho, ProdutoDAO.OrdemVitrine ordem) {
         if (pagina < 0) {
             throw new RequisicaoInvalidaException("page deve ser maior ou igual a 0");
         }
@@ -56,9 +85,45 @@ public class CatalogoService {
             throw new RequisicaoInvalidaException("size deve ser maior que 0");
         }
         int limitado = Math.min(tamanho, TAMANHO_MAXIMO);
-        return produtoDAO.listarVitrine(idCategoria, idVendedor, pagina, limitado).map(ProdutoResponse::de);
+        String chave = VitrineCache.chave(idCategoria, idVendedor, pagina, limitado, ordem.name());
+
+        Optional<VitrineCache.Copia> copia = vitrineCache.ler(chave);
+        Instant agora = vitrineCache.agora();
+        if (copia.isPresent() && copia.get().recente(agora)) {
+            return Consulta.doCache(copia.get().pagina(), copia.get().idadeSegundos(agora));
+        }
+        try {
+            Pagina<ProdutoResponse> doBanco = produtoDAO
+                    .listarVitrine(idCategoria, idVendedor, pagina, limitado, ordem)
+                    .map(ProdutoResponse::de);
+            vitrineCache.guardar(chave, doBanco);
+            return Consulta.doBanco(doBanco);
+        } catch (ApiException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            if (copia.isPresent()) {
+                LOG.warn("Banco falhou na vitrine; servindo cópia de {} s: {}",
+                        copia.get().idadeSegundos(agora), causaRaiz(e));
+                return Consulta.reserva(copia.get().pagina(), copia.get().idadeSegundos(agora));
+            }
+            LOG.warn("Banco falhou na vitrine e não há cópia reserva: {}", causaRaiz(e));
+            throw new ServicoIndisponivelException(
+                    "Vitrine indisponível: o banco não respondeu e não há cópia recente desta listagem");
+        }
     }
 
+    /** Detalhe com cache-aside (issue #40). Produto inexistente vira 404 e não é guardado. */
+    public Consulta<ProdutoResponse> consultarProduto(Long id) {
+        Optional<ProdutoResponse> emCache = produtoCache.buscar(id);
+        if (emCache.isPresent()) {
+            return Consulta.doCache(emCache.get(), 0);
+        }
+        ProdutoResponse produto = buscarProduto(id);
+        produtoCache.guardar(produto);
+        return Consulta.doBanco(produto);
+    }
+
+    /** Sempre do banco: usado depois de escritas, que precisam devolver o estado confirmado. */
     public ProdutoResponse buscarProduto(Long id) {
         return ProdutoResponse.de(obter(id));
     }
@@ -104,6 +169,8 @@ public class CatalogoService {
                     "Somente o vendedor dono ou um ADMIN pode editar este produto");
             case ATUALIZADO -> { }
         }
+        // O DAO já fez commit: agora a cópia em cache está velha.
+        produtoCache.invalidar(id);
         return buscarProduto(id);
     }
 
@@ -113,6 +180,15 @@ public class CatalogoService {
         if (!produtoDAO.remover(id)) {
             throw new AcessoNegadoException("Somente o vendedor dono ou um ADMIN pode remover este produto");
         }
+        produtoCache.invalidar(id);
+    }
+
+    private static String causaRaiz(Throwable e) {
+        Throwable atual = e;
+        while (atual.getCause() != null && atual.getCause() != atual) {
+            atual = atual.getCause();
+        }
+        return atual.getClass().getSimpleName() + ": " + atual.getMessage();
     }
 
     private Produto obter(Long id) {

@@ -63,6 +63,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                     ? HttpStatus.CONFLICT : HttpStatus.UNPROCESSABLE_ENTITY;
             return responder(ex, status, checkout.getMessage(), request);
         }
+        // Pool sem conexão em 2 s (HikariCP): o estado SQL pode vir nulo.
+        if (procurar(ex, java.sql.SQLTransientConnectionException.class) != null) {
+            LOG.warn("Banco indisponível: nenhuma conexão no tempo limite");
+            return responder(ex, HttpStatus.SERVICE_UNAVAILABLE, "Banco de dados indisponível", request);
+        }
         SQLException sql = procurar(ex, SQLException.class);
         if (sql != null && sql.getSQLState() != null) {
             String estado = sql.getSQLState();

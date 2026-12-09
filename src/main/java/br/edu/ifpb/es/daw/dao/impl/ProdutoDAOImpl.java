@@ -174,20 +174,36 @@ public class ProdutoDAOImpl extends AbstractDAOImpl<Produto> implements ProdutoD
      * na mesma ida ao banco. Os filtros opcionais usam "? IS NULL OR": um
      * único SQL preparado atende a todas as combinações.
      */
-    private static final String VITRINE_SQL = """
+    private static final String VITRINE_BASE_SQL = """
             SELECT p.id_produto, p.nome, p.descricao, p.estoque, p.preco,
                    p.id_vendedor, p.id_categoria, p.data_cadastro, p.data_atualizacao, p.versao,
                    c.id        AS categoria_id,
                    c.nome      AS categoria_nome,
-                   c.descricao AS categoria_descricao,
-                   count(*) OVER () AS total
+                   c.descricao AS categoria_descricao
             FROM produto p
             JOIN categoria c ON c.id = p.id_categoria
             WHERE (CAST(? AS BIGINT) IS NULL OR p.id_categoria = ?)
               AND (CAST(? AS BIGINT) IS NULL OR p.id_vendedor = ?)
-            ORDER BY p.id_produto
-            LIMIT ? OFFSET ?
             """;
+
+    /*
+     * O total sai de um COUNT separado, na mesma transação. Um count(*) OVER ()
+     * na consulta da página obrigaria o banco a ler a categoria inteira antes
+     * do LIMIT, e o índice (id_categoria, preco) deixaria de ajudar
+     * (ver docs/explain-vitrine.sql). O COUNT usa só índice.
+     */
+    private static final String VITRINE_TOTAL_SQL = """
+            SELECT count(*)
+            FROM produto p
+            WHERE (CAST(? AS BIGINT) IS NULL OR p.id_categoria = ?)
+              AND (CAST(? AS BIGINT) IS NULL OR p.id_vendedor = ?)
+            """;
+
+    private static final String VITRINE_SQL = VITRINE_BASE_SQL + " ORDER BY p.id_produto LIMIT ? OFFSET ?";
+
+    /** Com categoria, o índice idx_produto_categoria_preco (19_indice_vitrine.sql) entrega a ordem pronta. */
+    private static final String VITRINE_POR_PRECO_SQL =
+            VITRINE_BASE_SQL + " ORDER BY p.preco, p.id_produto LIMIT ? OFFSET ?";
 
     private static final String DELETE_SQL = "DELETE FROM produto WHERE id_produto = ?";
     private static final String DELETE_ALL_SQL = "DELETE FROM produto";
@@ -354,26 +370,39 @@ public class ProdutoDAOImpl extends AbstractDAOImpl<Produto> implements ProdutoD
     }
 
     @Override
-    public Pagina<Produto> listarVitrine(Long idCategoria, Long idVendedor, int pagina, int tamanho) {
+    public Pagina<Produto> listarVitrine(Long idCategoria, Long idVendedor, int pagina, int tamanho,
+                                         OrdemVitrine ordem) {
+        String sql = ordem == OrdemVitrine.PRECO ? VITRINE_POR_PRECO_SQL : VITRINE_SQL;
         return TransactionalDataAccess.executeInTransaction(conn -> {
             List<Produto> produtos = new ArrayList<>();
-            long total = 0;
-            try (PreparedStatement stmt = conn.prepareStatement(VITRINE_SQL)) {
-                stmt.setObject(1, idCategoria, java.sql.Types.BIGINT);
-                stmt.setObject(2, idCategoria, java.sql.Types.BIGINT);
-                stmt.setObject(3, idVendedor, java.sql.Types.BIGINT);
-                stmt.setObject(4, idVendedor, java.sql.Types.BIGINT);
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                filtrosVitrine(stmt, idCategoria, idVendedor);
                 stmt.setInt(5, tamanho);
                 stmt.setLong(6, (long) pagina * tamanho);
                 try (ResultSet rs = stmt.executeQuery()) {
                     while (rs.next()) {
-                        total = rs.getLong("total");
                         produtos.add(PRODUTO_MAPPER.mapRow(rs));
                     }
                 }
             }
+            long total;
+            try (PreparedStatement stmt = conn.prepareStatement(VITRINE_TOTAL_SQL)) {
+                filtrosVitrine(stmt, idCategoria, idVendedor);
+                try (ResultSet rs = stmt.executeQuery()) {
+                    rs.next();
+                    total = rs.getLong(1);
+                }
+            }
             return new Pagina<>(produtos, pagina, tamanho, total);
         });
+    }
+
+    private static void filtrosVitrine(PreparedStatement stmt, Long idCategoria, Long idVendedor)
+            throws java.sql.SQLException {
+        stmt.setObject(1, idCategoria, java.sql.Types.BIGINT);
+        stmt.setObject(2, idCategoria, java.sql.Types.BIGINT);
+        stmt.setObject(3, idVendedor, java.sql.Types.BIGINT);
+        stmt.setObject(4, idVendedor, java.sql.Types.BIGINT);
     }
 
     @Override

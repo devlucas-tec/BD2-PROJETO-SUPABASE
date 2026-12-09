@@ -81,6 +81,18 @@
 			<scope>runtime</scope>
 		</dependency>
 
+		<!-- Pool de conexões (issue #42): substitui o DriverManager -->
+		<dependency>
+			<groupId>com.zaxxer</groupId>
+			<artifactId>HikariCP</artifactId>
+		</dependency>
+
+		<!-- Cliente Redis (issues #40 e #42): cache-aside explícito, sem abstração do Spring -->
+		<dependency>
+			<groupId>redis.clients</groupId>
+			<artifactId>jedis</artifactId>
+		</dependency>
+
 		<!-- Swagger / OpenAPI (issue #37) -->
 		<dependency>
 			<groupId>org.springdoc</groupId>

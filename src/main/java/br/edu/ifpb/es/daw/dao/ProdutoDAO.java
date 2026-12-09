@@ -99,6 +99,10 @@ public interface ProdutoDAO extends DAO<Produto> {
      * @param idVendedor  filtra pelo vendedor (null = todos)
      * @param pagina      página a partir de 0
      * @param tamanho     linhas por página
+     * @param ordem       RECENTES (id) ou PRECO (menor preço primeiro; usa o índice (id_categoria, preco))
      */
-    Pagina<Produto> listarVitrine(Long idCategoria, Long idVendedor, int pagina, int tamanho);
+    Pagina<Produto> listarVitrine(Long idCategoria, Long idVendedor, int pagina, int tamanho, OrdemVitrine ordem);
+
+    /** Ordenação da vitrine. Cada valor tem o seu SQL fixo: nada do cliente vai para o ORDER BY. */
+    enum OrdemVitrine { RECENTES, PRECO }
 }
