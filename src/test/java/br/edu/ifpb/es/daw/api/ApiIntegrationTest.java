@@ -232,7 +232,8 @@ class ApiIntegrationTest {
         Conta lojaY = vendedor("intruso");
         long id = criarProduto(lojaX, "99.90", 5);
 
-        String edicao = "{\"nome\":\"Editado\",\"preco\":89.90,\"estoque\":4,\"idCategoria\":" + categoria.getId() + "}";
+        String edicao = "{\"nome\":\"Editado\",\"preco\":89.90,\"estoque\":4,\"idCategoria\":" + categoria.getId()
+                + ",\"versao\":0}";
         mvc.perform(como(comJson(put("/produtos/" + id), edicao), lojaY.token()))
                 .andExpect(status().isForbidden());
         mvc.perform(como(delete("/produtos/" + id), lojaY.token()))

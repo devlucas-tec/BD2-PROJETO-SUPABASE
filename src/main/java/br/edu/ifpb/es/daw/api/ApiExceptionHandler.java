@@ -1,6 +1,7 @@
 package br.edu.ifpb.es.daw.api;
 
 import br.edu.ifpb.es.daw.dao.CheckoutException;
+import br.edu.ifpb.es.daw.dao.ConflitoDeVersaoException;
 import br.edu.ifpb.es.daw.service.excecao.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +34,7 @@ import java.util.Map;
  * | 23503 foreign_key_violation              | 409  |
  * | 23514 check_violation / 22P02            | 400  |
  * | 08xxx falha de conexão / 57014 timeout   | 503  |
+ * | ConflitoDeVersaoException (bloqueio)      | 409  |
  * | CheckoutException de estoque             | 409  |
  * | Demais CheckoutException                 | 422  |
  */
@@ -46,6 +48,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ApiException api = procurar(ex, ApiException.class);
         if (api != null) {
             return responder(ex, api.getStatus(), api.getMessage(), request);
+        }
+        ConflitoDeVersaoException versao = procurar(ex, ConflitoDeVersaoException.class);
+        if (versao != null) {
+            ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, versao.getMessage());
+            problema.setProperty("versaoInformada", versao.getVersaoInformada());
+            problema.setProperty("versaoAtual", versao.getVersaoAtual());
+            return handleExceptionInternal(ex, problema, new HttpHeaders(), HttpStatus.CONFLICT, request);
         }
         CheckoutException checkout = procurar(ex, CheckoutException.class);
         if (checkout != null) {

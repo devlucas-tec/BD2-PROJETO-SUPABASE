@@ -58,13 +58,31 @@ public interface ProdutoDAO extends DAO<Produto> {
      */
     Produto carregarVendedor(Produto produto);
 
+    /** Resultado de uma edição com bloqueio otimista. */
+    enum ResultadoEdicao {
+        /** A linha foi alterada e a versão subiu 1. */
+        ATUALIZADO,
+        /** O produto não existe. */
+        INEXISTENTE,
+        /** O produto existe, mas o RLS não deixa o contexto atual escrevê-lo. */
+        NEGADO
+    }
+
     /**
-     * Atualiza nome, descrição, estoque, preço e categoria do produto.
+     * Edição com bloqueio otimista (issue #39): grava nome, descrição, estoque,
+     * preço e categoria só se a versão atual ainda for a versão lida, e sobe a
+     * versão em 1. Em caso de sucesso, produto.versao recebe a nova versão.
      *
-     * @return true se a linha foi alterada; false se o produto não existe
-     *         ou se o RLS negou a escrita ao contexto atual
+     * O UPDATE devolve 0 linhas em três situações diferentes, que são
+     * separadas na mesma transação:
+     * produto inexistente, RLS negou a escrita, ou versão desatualizada.
+     * Quem não pode escrever o produto recebe NEGADO mesmo com a versão
+     * errada: o bloqueio não revela a versão a quem não tem permissão.
+     *
+     * @throws ConflitoDeVersaoException se o produto pode ser escrito pelo
+     *         contexto atual, mas a versão lida não é mais a atual
      */
-    boolean atualizar(Produto produto);
+    ResultadoEdicao atualizar(Produto produto, long versaoLida);
 
     /**
      * Remove o produto.

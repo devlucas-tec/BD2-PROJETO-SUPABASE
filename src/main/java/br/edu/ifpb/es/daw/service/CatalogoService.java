@@ -97,9 +97,12 @@ public class CatalogoService {
         produto.setPreco(req.preco());
         produto.setEstoque(req.estoque());
         produto.setIdCategoria(req.idCategoria());
-        if (!produtoDAO.atualizar(produto)) {
-            // O produto existe (acabamos de lê-lo): 0 linhas = o RLS negou.
-            throw new AcessoNegadoException("Somente o vendedor dono ou um ADMIN pode editar este produto");
+        // Bloqueio otimista (issue #39): ConflitoDeVersaoException vira 409.
+        switch (produtoDAO.atualizar(produto, req.versao())) {
+            case INEXISTENTE -> throw new NaoEncontradoException("Produto não encontrado: " + id);
+            case NEGADO -> throw new AcessoNegadoException(
+                    "Somente o vendedor dono ou um ADMIN pode editar este produto");
+            case ATUALIZADO -> { }
         }
         return buscarProduto(id);
     }

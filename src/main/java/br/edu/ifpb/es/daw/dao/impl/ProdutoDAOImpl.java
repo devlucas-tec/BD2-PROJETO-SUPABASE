@@ -1,5 +1,6 @@
 package br.edu.ifpb.es.daw.dao.impl;
 
+import br.edu.ifpb.es.daw.dao.ConflitoDeVersaoException;
 import br.edu.ifpb.es.daw.dao.Pagina;
 import br.edu.ifpb.es.daw.dao.ProdutoDAO;
 import br.edu.ifpb.es.daw.dao.RowMapper;
@@ -88,6 +89,7 @@ public class ProdutoDAOImpl extends AbstractDAOImpl<Produto> implements ProdutoD
         p.setPreco(rs.getBigDecimal("preco"));
         p.setIdVendedor(rs.getLong("id_vendedor"));
         p.setIdCategoria(rs.getLong("id_categoria"));
+        p.setVersao(rs.getLong("versao"));
         Timestamp tsCadastro = rs.getTimestamp("data_cadastro");
         if (tsCadastro != null) {
             p.setDataCadastro(tsCadastro.toLocalDateTime());
@@ -116,7 +118,7 @@ public class ProdutoDAOImpl extends AbstractDAOImpl<Produto> implements ProdutoD
      */
     private static final String SELECT_BASE_SQL = """
             SELECT p.id_produto, p.nome, p.descricao, p.estoque, p.preco,
-                   p.id_vendedor, p.id_categoria, p.data_cadastro, p.data_atualizacao,
+                   p.id_vendedor, p.id_categoria, p.data_cadastro, p.data_atualizacao, p.versao,
                    c.id        AS categoria_id,
                    c.nome      AS categoria_nome,
                    c.descricao AS categoria_descricao
@@ -136,13 +138,34 @@ public class ProdutoDAOImpl extends AbstractDAOImpl<Produto> implements ProdutoD
 
     private static final String UPDATE_SQL = """
             UPDATE produto
-            SET nome = ?, descricao = ?, estoque = ?, preco = ?, id_vendedor = ?, id_categoria = ?, data_atualizacao = ?
+            SET nome = ?, descricao = ?, estoque = ?, preco = ?, id_vendedor = ?, id_categoria = ?, data_atualizacao = ?,
+                versao = versao + 1
             WHERE id_produto = ?
             """;
 
+    /** Bloqueio otimista (issue #39): só grava se a versão lida ainda for a atual. */
+    private static final String UPDATE_VERSIONADO_SQL = """
+            UPDATE produto
+            SET nome = ?, descricao = ?, estoque = ?, preco = ?, id_categoria = ?, data_atualizacao = ?,
+                versao = versao + 1
+            WHERE id_produto = ? AND versao = ?
+            RETURNING versao
+            """;
+
+    /** A leitura é pública: diz se o produto existe e qual é a versão atual. */
+    private static final String VERSAO_ATUAL_SQL = "SELECT versao FROM produto WHERE id_produto = ?";
+
+    /**
+     * Sonda de permissão: um UPDATE que não muda nada, mas passa pela mesma
+     * policy produto_update. Afetar 1 linha prova que o contexto pode escrever
+     * o produto, sem repetir a regra do RLS em Java. Só roda no caminho de
+     * erro, e a transação sempre termina em rollback nesse caso.
+     */
+    private static final String SONDA_ESCRITA_SQL = "UPDATE produto SET versao = versao WHERE id_produto = ?";
+
     private static final String UPDATE_ESTOQUE_SQL = """
             UPDATE produto
-            SET estoque = ?, data_atualizacao = ?
+            SET estoque = ?, data_atualizacao = ?, versao = versao + 1
             WHERE id_produto = ?
             """;
 
@@ -153,7 +176,7 @@ public class ProdutoDAOImpl extends AbstractDAOImpl<Produto> implements ProdutoD
      */
     private static final String VITRINE_SQL = """
             SELECT p.id_produto, p.nome, p.descricao, p.estoque, p.preco,
-                   p.id_vendedor, p.id_categoria, p.data_cadastro, p.data_atualizacao,
+                   p.id_vendedor, p.id_categoria, p.data_cadastro, p.data_atualizacao, p.versao,
                    c.id        AS categoria_id,
                    c.nome      AS categoria_nome,
                    c.descricao AS categoria_descricao,
@@ -269,21 +292,55 @@ public class ProdutoDAOImpl extends AbstractDAOImpl<Produto> implements ProdutoD
     }
 
     @Override
-    public boolean atualizar(Produto produto) {
+    public ResultadoEdicao atualizar(Produto produto, long versaoLida) {
         produto.onUpdate();
-        return TransactionalDataAccess.executeInTransaction(conn -> {
-            try (PreparedStatement stmt = conn.prepareStatement(UPDATE_SQL)) {
-                stmt.setString(1, produto.getNome());
-                stmt.setString(2, produto.getDescricao());
-                stmt.setInt(3, produto.getEstoque() != null ? produto.getEstoque() : 0);
-                stmt.setBigDecimal(4, produto.getPreco());
-                stmt.setLong(5, produto.getIdVendedor());
-                stmt.setLong(6, produto.getIdCategoria());
-                stmt.setTimestamp(7, Timestamp.valueOf(produto.getDataAtualizacao()));
-                stmt.setLong(8, produto.getId());
-                return stmt.executeUpdate() > 0;
+        try {
+            return TransactionalDataAccess.executeInTransaction(conn -> {
+                try (PreparedStatement stmt = conn.prepareStatement(UPDATE_VERSIONADO_SQL)) {
+                    stmt.setString(1, produto.getNome());
+                    stmt.setString(2, produto.getDescricao());
+                    stmt.setInt(3, produto.getEstoque() != null ? produto.getEstoque() : 0);
+                    stmt.setBigDecimal(4, produto.getPreco());
+                    stmt.setLong(5, produto.getIdCategoria());
+                    stmt.setTimestamp(6, Timestamp.valueOf(produto.getDataAtualizacao()));
+                    stmt.setLong(7, produto.getId());
+                    stmt.setLong(8, versaoLida);
+                    try (ResultSet rs = stmt.executeQuery()) {
+                        if (rs.next()) {
+                            produto.setVersao(rs.getLong("versao"));
+                            return ResultadoEdicao.ATUALIZADO;
+                        }
+                    }
+                }
+
+                // 0 linhas: separar inexistente, RLS e versão desatualizada.
+                Long versaoAtual = null;
+                try (PreparedStatement stmt = conn.prepareStatement(VERSAO_ATUAL_SQL)) {
+                    stmt.setLong(1, produto.getId());
+                    try (ResultSet rs = stmt.executeQuery()) {
+                        if (rs.next()) {
+                            versaoAtual = rs.getLong("versao");
+                        }
+                    }
+                }
+                if (versaoAtual == null) {
+                    return ResultadoEdicao.INEXISTENTE;
+                }
+                try (PreparedStatement stmt = conn.prepareStatement(SONDA_ESCRITA_SQL)) {
+                    stmt.setLong(1, produto.getId());
+                    if (stmt.executeUpdate() == 0) {
+                        return ResultadoEdicao.NEGADO;
+                    }
+                }
+                // Pode escrever, então só sobra a versão. A exceção desfaz a sonda.
+                throw new ConflitoDeVersaoException(versaoLida, versaoAtual);
+            });
+        } catch (RuntimeException e) {
+            if (e.getCause() instanceof ConflitoDeVersaoException conflito) {
+                throw conflito;
             }
-        });
+            throw e;
+        }
     }
 
     @Override

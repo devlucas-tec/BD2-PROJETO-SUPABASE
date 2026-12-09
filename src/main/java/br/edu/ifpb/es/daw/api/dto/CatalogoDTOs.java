@@ -32,7 +32,7 @@ public final class CatalogoDTOs {
                                   LocalDateTime dataCadastro, LocalDateTime dataAtualizacao) {
         public static ProdutoResponse de(Produto p) {
             return new ProdutoResponse(p.getId(), p.getNome(), p.getDescricao(), p.getPreco(), p.getEstoque(),
-                    p.getIdVendedor(), CategoriaResponse.de(p.getCategoria()), null,
+                    p.getIdVendedor(), CategoriaResponse.de(p.getCategoria()), p.getVersao(),
                     p.getDataCadastro(), p.getDataAtualizacao());
         }
     }
@@ -46,11 +46,16 @@ public final class CatalogoDTOs {
             @NotNull Long idCategoria,
             Long idVendedor) {}
 
-    /** Edição de produto. */
+    /**
+     * Edição de produto com bloqueio otimista (issue #39): versao é a versão
+     * que o cliente leu em GET /produtos/{id}. Se ela não for mais a atual, a
+     * resposta é 409 e nada é gravado.
+     */
     public record ProdutoEdicaoRequest(
             @NotBlank @Size(max = 255) String nome,
             @Size(max = 2000) String descricao,
             @NotNull @DecimalMin("0.00") @Digits(integer = 8, fraction = 2) BigDecimal preco,
             @NotNull @Min(0) Integer estoque,
-            @NotNull Long idCategoria) {}
+            @NotNull Long idCategoria,
+            @NotNull(message = "informe a versão lida do produto") @Min(0) Long versao) {}
 }
