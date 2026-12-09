@@ -29,8 +29,21 @@
 		<postgresql.version>42.7.10</postgresql.version>
 		<dotenv.java.version>3.2.0</dotenv.java.version>
 		<jjwt.version>0.12.6</jjwt.version>
+		<awssdk.version>2.60.2</awssdk.version>
 		<springdoc.version>2.8.17</springdoc.version>
 	</properties>
+
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>software.amazon.awssdk</groupId>
+				<artifactId>bom</artifactId>
+				<version>${awssdk.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 
 	<dependencies>
 		<!-- Driver PostgreSQL -->
@@ -91,6 +104,27 @@
 		<dependency>
 			<groupId>redis.clients</groupId>
 			<artifactId>jedis</artifactId>
+		</dependency>
+
+		<!-- Object store S3 para imagens de produto (issue #41).
+		     Cliente HTTP do próprio JDK (url-connection): dispensa Netty e Apache. -->
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>s3</artifactId>
+			<exclusions>
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>netty-nio-client</artifactId>
+				</exclusion>
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>apache-client</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>url-connection-client</artifactId>
 		</dependency>
 
 		<!-- Swagger / OpenAPI (issue #37) -->

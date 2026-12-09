@@ -2,11 +2,14 @@ package br.edu.ifpb.es.daw;
 
 import br.edu.ifpb.es.daw.filter.JwtAuthenticationFilter;
 import br.edu.ifpb.es.daw.security.JwtService;
+import br.edu.ifpb.es.daw.storage.ObjectStorageService;
+import br.edu.ifpb.es.daw.storage.S3ObjectStorageService;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -29,6 +32,15 @@ public class ApiApplication {
     @Bean
     public JwtService jwtService() {
         return JwtService.doAmbiente();
+    }
+
+    /**
+     * Object store das imagens (issue #41), configurado por S3_*. A propriedade
+     * s3.bucket só existe para os testes apontarem para o bucket de testes.
+     */
+    @Bean
+    public ObjectStorageService objectStorageService(@Value("${s3.bucket:}") String bucket) {
+        return S3ObjectStorageService.doAmbiente(bucket);
     }
 
     /** Primeiro filtro da cadeia: nada chega a um controller sem passar por ele. */

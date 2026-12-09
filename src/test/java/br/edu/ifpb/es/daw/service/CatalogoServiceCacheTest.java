@@ -77,8 +77,13 @@ class CatalogoServiceCacheTest {
         armazem = new ArmazemEmMemoria();
         relogio = new RelogioManual();
         produtoDAO = mock(ProdutoDAO.class);
+        ProdutoCache produtoCache = new ProdutoCache(armazem, json);
+        br.edu.ifpb.es.daw.storage.ObjectStorageService semStorage =
+                new br.edu.ifpb.es.daw.storage.S3ObjectStorageService(null, null, null, null, null);
+        br.edu.ifpb.es.daw.dao.ProdutoImagemDAO imagemDAO = mock(br.edu.ifpb.es.daw.dao.ProdutoImagemDAO.class);
+        ImagemService imagens = new ImagemService(semStorage, produtoCache, produtoDAO, imagemDAO);
         service = new CatalogoService(produtoDAO, mock(CategoriaDAO.class),
-                new ProdutoCache(armazem, json), new VitrineCache(armazem, json, relogio));
+                produtoCache, new VitrineCache(armazem, json, relogio), imagens);
     }
 
     private static Produto produto(long id, String preco) {

@@ -66,7 +66,8 @@ public class ProdutoCache implements CompraService.PosCheckoutListener {
             return;
         }
         try {
-            armazem.gravar(chave(produto.id()), json.writeValueAsString(produto), VALIDADE);
+            // URLs assinadas expiram: nunca vão para o cache, só as chaves das imagens.
+            armazem.gravar(chave(produto.id()), json.writeValueAsString(produto.semUrls()), VALIDADE);
         } catch (JsonProcessingException e) {
             LOG.warn("Não foi possível serializar o produto {}: {}", produto.id(), e.getOriginalMessage());
         }

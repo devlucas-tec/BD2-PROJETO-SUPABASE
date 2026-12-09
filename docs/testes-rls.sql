@@ -55,7 +55,16 @@ SELECT (SELECT id FROM usuario WHERE email = 'admin@seed.exemplo.local') AS admi
          WHERE u.email = 'ana@seed.exemplo.local')   AS pedido_ana,
        (SELECT id_pedido FROM pedido p JOIN usuario u ON u.id = p.id_cliente
          WHERE u.email = 'bruno@seed.exemplo.local') AS pedido_bruno,
-       (SELECT id_produto FROM produto WHERE nome = 'Panela') AS produto_y;
+       (SELECT id_produto FROM produto WHERE nome = 'Panela') AS produto_y,
+       (SELECT min(p.id_produto) FROM produto p JOIN usuario u ON u.id = p.id_vendedor
+         WHERE u.email = 'loja.x@seed.exemplo.local') AS produto_x;
+
+-- Issue #41: uma imagem (só o metadado) no primeiro produto de cada vendedor.
+-- Tudo some no ROLLBACK do fim; nenhum arquivo é criado no object store.
+INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+SELECT p.id_produto, 'produtos/' || p.id_produto || '/matriz.png', 'image/png', 100
+  FROM produto p
+ WHERE p.id_produto IN (SELECT min(id_produto) FROM produto GROUP BY id_vendedor);
 
 SELECT set_config('app.usuario_role', '', true);
 
@@ -78,7 +87,8 @@ WITH esperado (tabela, coluna,
     ('endereco',      'rua',            '0','0','0',  '1','1','1',  '0','0','0',  '3','3','3'),
     ('pagamento',     'status',         '0','0','0',  '1','0','0',  '0','0','0',  '3','3','3'),
     ('entrega',       'status_entrega', '0','0','0',  '1','0','0',  '2','2','0',  '3','3','3'),
-    ('devolucao',     'status',         '0','0','0',  '1','0','0',  '2','2','0',  '2','2','2')
+    ('devolucao',     'status',         '0','0','0',  '1','0','0',  '2','2','0',  '2','2','2'),
+    ('produto_imagem','content_type',   '2','0','0',  '2','0','0',  '2','0','1',  '2','2','2')
 ),
 casos AS (
     SELECT e.tabela, p.papel, p.id, p.role, o.operacao, o.esperado,
@@ -179,7 +189,28 @@ WITH casos (caso, esperado, id, role, comando) AS (
         ('#38 Anonimo cria usuario ADMIN', 'NEGADO', NULL, NULL,
             $q$INSERT INTO usuario (nome, email, senha_hash, role) VALUES ('x', 'x@x.local', 'x', 'ADMIN')$q$),
         ('#38 Anonimo cria usuario CLIENTE', '1', NULL, NULL,
-            $q$INSERT INTO usuario (nome, email, senha_hash, role) VALUES ('x', 'x@x.local', 'x', 'CLIENTE')$q$)
+            $q$INSERT INTO usuario (nome, email, senha_hash, role) VALUES ('x', 'x@x.local', 'x', 'CLIENTE')$q$),
+        -- Issue #41: metadados de imagem seguem o dono do produto
+        ('#41 Vendedor X anexa imagem ao proprio produto', '1', loja_x::text, 'VENDEDOR',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_x, produto_x)),
+        ('#41 Vendedor X anexa imagem a produto do vendedor Y', 'NEGADO', loja_x::text, 'VENDEDOR',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_y, produto_y)),
+        ('#41 Vendedor X apaga imagem de produto do vendedor Y', '0', loja_x::text, 'VENDEDOR',
+            format('DELETE FROM produto_imagem WHERE id_produto = %s', produto_y)),
+        ('#41 Cliente anexa imagem', 'NEGADO', ana::text, 'CLIENTE',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_x, produto_x)),
+        ('#41 Anonimo anexa imagem', 'NEGADO', NULL, NULL,
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_x, produto_x)),
+        ('#41 Chave fora da pasta do produto', 'ERRO 23514', admin::text, 'ADMIN',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.png', 'image/png', 10)$q$, produto_x, produto_y)),
+        ('#41 Tipo de arquivo nao permitido', 'ERRO 23514', admin::text, 'ADMIN',
+            format($q$INSERT INTO produto_imagem (id_produto, chave, content_type, tamanho_bytes)
+                      VALUES (%s, 'produtos/%s/caso.gif', 'image/gif', 10)$q$, produto_x, produto_x))
     ) AS c (caso, esperado, id, role, comando)
 )
 SELECT caso, esperado,

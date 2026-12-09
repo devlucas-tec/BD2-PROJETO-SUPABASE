@@ -192,6 +192,8 @@ class CacheIntegrationTest {
         criarProduto(dono, "10.00", 1);
 
         String url = "/produtos?vendedor=" + dono.id() + "&ordem=preco";
+        // Ids se repetem quando o banco é recriado: descarta cópia de uma execução anterior.
+        armazem.apagar(br.edu.ifpb.es.daw.cache.VitrineCache.chave(null, dono.id(), 0, 20, "PRECO"));
         mvc.perform(get(url)).andExpect(status().isOk())
                 .andExpect(header().string("X-Cache", "MISS"))
                 .andExpect(header().doesNotExist("X-Data-Stale"))

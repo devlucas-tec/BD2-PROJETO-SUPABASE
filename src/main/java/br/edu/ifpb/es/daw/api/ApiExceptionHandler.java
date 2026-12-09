@@ -63,6 +63,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                     ? HttpStatus.CONFLICT : HttpStatus.UNPROCESSABLE_ENTITY;
             return responder(ex, status, checkout.getMessage(), request);
         }
+        // Object store fora do ar ou recusando (issue #41). Sem detalhes do SDK na resposta.
+        if (procurar(ex, software.amazon.awssdk.core.exception.SdkException.class) != null) {
+            LOG.warn("Object store indisponível: {}", ex.getClass().getSimpleName());
+            return responder(ex, HttpStatus.SERVICE_UNAVAILABLE, "Armazenamento de imagens indisponível", request);
+        }
         // Pool sem conexão em 2 s (HikariCP): o estado SQL pode vir nulo.
         if (procurar(ex, java.sql.SQLTransientConnectionException.class) != null) {
             LOG.warn("Banco indisponível: nenhuma conexão no tempo limite");

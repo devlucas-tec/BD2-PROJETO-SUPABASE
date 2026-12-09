@@ -25,7 +25,7 @@ class ProdutoCacheTest {
     static ProdutoResponse produto(long id, String preco) {
         return new ProdutoResponse(id, "Produto " + id, "desc", new BigDecimal(preco), 7, 3L,
                 new CategoriaResponse(2L, "Cat", null), 4L,
-                LocalDateTime.of(2026, 1, 2, 3, 4, 5), LocalDateTime.of(2026, 1, 2, 3, 4, 6));
+                LocalDateTime.of(2026, 1, 2, 3, 4, 5), LocalDateTime.of(2026, 1, 2, 3, 4, 6), null);
     }
 
     @Test
@@ -63,6 +63,19 @@ class ProdutoCacheTest {
         assertFalse(cache.buscar(1L).isPresent());
         assertFalse(cache.buscar(2L).isPresent());
         assertTrue(cache.buscar(3L).isPresent());
+    }
+
+    @Test
+    @DisplayName("URL assinada de imagem nunca vai para o cache, só a chave")
+    void semUrlNoCache() {
+        var imagem = new br.edu.ifpb.es.daw.api.dto.CatalogoDTOs.ImagemResponse(1L, "produtos/5/a.png",
+                "image/png", 10L, "https://s3.exemplo/assinada?X-Amz-Signature=abc", java.time.Instant.now());
+        cache.guardar(produto(5, "1.00").comImagens(List.of(imagem)));
+
+        assertFalse(armazem.dados.get("produto:5").contains("X-Amz-Signature"));
+        var lido = cache.buscar(5L).orElseThrow().imagens().get(0);
+        assertEquals("produtos/5/a.png", lido.chave());
+        assertEquals(null, lido.url());
     }
 
     @Test

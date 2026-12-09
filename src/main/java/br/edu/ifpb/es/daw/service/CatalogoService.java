@@ -51,18 +51,20 @@ public class CatalogoService {
     private final CategoriaDAO categoriaDAO;
     private final ProdutoCache produtoCache;
     private final VitrineCache vitrineCache;
+    private final ImagemService imagens;
 
     @Autowired
-    public CatalogoService(ProdutoCache produtoCache, VitrineCache vitrineCache) {
-        this(new ProdutoDAOImpl(), new CategoriaDAOImpl(), produtoCache, vitrineCache);
+    public CatalogoService(ProdutoCache produtoCache, VitrineCache vitrineCache, ImagemService imagens) {
+        this(new ProdutoDAOImpl(), new CategoriaDAOImpl(), produtoCache, vitrineCache, imagens);
     }
 
     CatalogoService(ProdutoDAO produtoDAO, CategoriaDAO categoriaDAO,
-                    ProdutoCache produtoCache, VitrineCache vitrineCache) {
+                    ProdutoCache produtoCache, VitrineCache vitrineCache, ImagemService imagens) {
         this.produtoDAO = produtoDAO;
         this.categoriaDAO = categoriaDAO;
         this.produtoCache = produtoCache;
         this.vitrineCache = vitrineCache;
+        this.imagens = imagens;
     }
 
     public List<CategoriaResponse> listarCategorias() {
@@ -112,20 +114,28 @@ public class CatalogoService {
         }
     }
 
-    /** Detalhe com cache-aside (issue #40). Produto inexistente vira 404 e não é guardado. */
+    /**
+     * Detalhe com cache-aside (issue #40). Produto inexistente vira 404 e não é
+     * guardado. As imagens vão para o cache só com a chave; as URLs assinadas
+     * (issue #41) são geradas aqui, a cada resposta, porque expiram.
+     */
     public Consulta<ProdutoResponse> consultarProduto(Long id) {
         Optional<ProdutoResponse> emCache = produtoCache.buscar(id);
         if (emCache.isPresent()) {
-            return Consulta.doCache(emCache.get(), 0);
+            return Consulta.doCache(imagens.comUrls(emCache.get()), 0);
         }
-        ProdutoResponse produto = buscarProduto(id);
+        ProdutoResponse produto = doBanco(id);
         produtoCache.guardar(produto);
-        return Consulta.doBanco(produto);
+        return Consulta.doBanco(imagens.comUrls(produto));
     }
 
     /** Sempre do banco: usado depois de escritas, que precisam devolver o estado confirmado. */
     public ProdutoResponse buscarProduto(Long id) {
-        return ProdutoResponse.de(obter(id));
+        return imagens.comUrls(doBanco(id));
+    }
+
+    private ProdutoResponse doBanco(Long id) {
+        return ProdutoResponse.de(obter(id)).comImagens(imagens.metadados(id));
     }
 
     public ProdutoResponse criarProduto(ProdutoCriacaoRequest req) {
@@ -150,6 +160,9 @@ public class CatalogoService {
         produto.setIdCategoria(req.idCategoria());
         produto.setIdVendedor(idVendedor);
         produtoDAO.save(produto);
+        // Um id novo não deveria ter cópia em cache, mas se o banco for recriado
+        // as sequências recomeçam e uma cópia antiga com o mesmo id seria servida.
+        produtoCache.invalidar(produto.getId());
         return buscarProduto(produto.getId());
     }
 
@@ -177,10 +190,13 @@ public class CatalogoService {
     public void removerProduto(Long id) {
         Sessao.exigirPapel(Sessao.VENDEDOR, Sessao.ADMIN);
         obter(id);
+        List<String> arquivos = imagens.chavesDe(id);
         if (!produtoDAO.remover(id)) {
             throw new AcessoNegadoException("Somente o vendedor dono ou um ADMIN pode remover este produto");
         }
         produtoCache.invalidar(id);
+        // Os metadados saíram em cascata com o produto; os arquivos saem do bucket depois do commit.
+        imagens.apagarArquivos(arquivos);
     }
 
     private static String causaRaiz(Throwable e) {
